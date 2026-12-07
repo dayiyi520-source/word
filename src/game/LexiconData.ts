@@ -1,0 +1,145 @@
+import { TileRole, WordTileKind } from './types';
+
+export interface EnemyWordTemplate {
+  text: string;
+  kind: WordTileKind;
+  mutatedText?: string;
+  damage: number;
+  shieldValue: number;
+  rewardAmmo: string[];
+}
+
+export const ENEMY_WORD_POOL: EnemyWordTemplate[] = [
+  // High-risk time pressure (Shreddable!)
+  { text: '顺便', kind: 'high_risk', damage: 14, shieldValue: 0, rewardAmmo: ['收到', '不改'] },
+  { text: '五分钟', kind: 'high_risk', damage: 16, shieldValue: 0, rewardAmmo: ['明天', '再说'] },
+  { text: '务必', kind: 'high_risk', damage: 18, shieldValue: 0, rewardAmmo: ['已读', '？'] },
+  { text: '今晚', kind: 'high_risk', damage: 18, shieldValue: 0, rewardAmmo: ['下班', '吧'] },
+  { text: '马上', kind: 'high_risk', damage: 15, shieldValue: 0, rewardAmmo: ['乱回', '！'] },
+  { text: '加急', kind: 'high_risk', damage: 17, shieldValue: 0, mutatedText: '加薪', rewardAmmo: ['拉屎', '中'] },
+  { text: '通宵', kind: 'high_risk', damage: 22, shieldValue: 0, rewardAmmo: ['离职', '！！！'] },
+  { text: '凌晨', kind: 'high_risk', damage: 20, shieldValue: 0, rewardAmmo: ['发疯', '咖啡'] },
+
+  // Pie-shield & Jargon (Mutable!)
+  { text: '大饼', kind: 'pie_shield', mutatedText: '大屎', damage: 14, shieldValue: 18, rewardAmmo: ['打嗝', '大饼'] },
+  { text: '画大饼', kind: 'pie_shield', mutatedText: '画大霉', damage: 16, shieldValue: 22, rewardAmmo: ['好饱', '！'] },
+  { text: '福报', kind: 'pie_shield', mutatedText: '祸报', damage: 15, shieldValue: 18, rewardAmmo: ['带薪', '中'] },
+  { text: '赋能', kind: 'pie_shield', mutatedText: '负能', damage: 13, shieldValue: 16, rewardAmmo: ['赋能', '。'] },
+  { text: '抓手', kind: 'pie_shield', mutatedText: '剁手', damage: 13, shieldValue: 16, rewardAmmo: ['抓手', '？'] },
+  { text: '闭环', kind: 'pie_shield', mutatedText: '闭嘴', damage: 14, shieldValue: 18, rewardAmmo: ['闭嘴', '。'] },
+  { text: '对齐', kind: 'pie_shield', mutatedText: '躺平', damage: 12, shieldValue: 15, rewardAmmo: ['摆烂', '吧'] },
+  { text: '狼性', kind: 'pie_shield', mutatedText: '牛马', damage: 15, shieldValue: 16, rewardAmmo: ['牛马', '！'] },
+
+  // Blame-shifting & normal
+  { text: '甩锅', kind: 'normal', damage: 16, shieldValue: 0, rewardAmmo: ['甩锅', '归你'] },
+  { text: '全责', kind: 'normal', damage: 18, shieldValue: 0, rewardAmmo: ['归你', '！'] },
+  { text: '复盘', kind: 'normal', mutatedText: '翻盘', damage: 13, shieldValue: 0, rewardAmmo: ['不改', '。'] },
+  { text: '催', kind: 'high_risk', damage: 15, shieldValue: 0, rewardAmmo: ['已读', '乱回'] },
+  { text: '颗粒度', kind: 'normal', damage: 14, shieldValue: 10, rewardAmmo: ['念经', '？'] },
+  { text: '周报', kind: 'normal', damage: 14, shieldValue: 0, rewardAmmo: ['摸鱼', '中'] },
+  { text: 'OKR', kind: 'normal', damage: 15, shieldValue: 10, rewardAmmo: ['不干了', '！！！'] },
+  { text: '@所有人', kind: 'high_risk', damage: 19, shieldValue: 0, rewardAmmo: ['工牌', '起飞'] },
+];
+
+export const MUTATION_MAP: Record<string, string> = {
+  大饼: '大屎',
+  画大饼: '画大霉',
+  福报: '祸报',
+  赋能: '负能',
+  抓手: '剁手',
+  闭环: '闭嘴',
+  对齐: '躺平',
+  狼性: '牛马',
+  加急: '加薪',
+  复盘: '翻盘',
+  顺便: '顺便个屁',
+  务必: '未必',
+  今晚: '明早',
+  甩锅: '接锅吧您',
+};
+
+export interface AmmoSpec {
+  text: string;
+  role: TileRole;
+  baseDamage: number;
+  punctBonus: number;
+}
+
+export const AMMO_SPECS: Record<string, AmmoSpec> = {
+  // Core formula words
+  已读: { text: '已读', role: 'word', baseDamage: 10, punctBonus: 0 },
+  乱回: { text: '乱回', role: 'word', baseDamage: 10, punctBonus: 0 },
+  带薪: { text: '带薪', role: 'word', baseDamage: 10, punctBonus: 0 },
+  拉屎: { text: '拉屎', role: 'word', baseDamage: 10, punctBonus: 0 },
+  中: { text: '中', role: 'word', baseDamage: 10, punctBonus: 0 },
+  收到: { text: '收到', role: 'word', baseDamage: 10, punctBonus: 0 },
+  不改: { text: '不改', role: 'word', baseDamage: 10, punctBonus: 0 },
+  明天: { text: '明天', role: 'word', baseDamage: 10, punctBonus: 0 },
+  再说: { text: '再说', role: 'word', baseDamage: 10, punctBonus: 0 },
+  吧: { text: '吧', role: 'word', baseDamage: 10, punctBonus: 0 },
+  甩锅: { text: '甩锅', role: 'word', baseDamage: 10, punctBonus: 0 },
+  归你: { text: '归你', role: 'word', baseDamage: 10, punctBonus: 0 },
+  离职: { text: '离职', role: 'word', baseDamage: 14, punctBonus: 0 },
+  发疯: { text: '发疯', role: 'word', baseDamage: 14, punctBonus: 0 },
+  不干了: { text: '不干了', role: 'word', baseDamage: 14, punctBonus: 0 },
+
+  // Punctuation
+  '。': { text: '。', role: 'punct', baseDamage: 10, punctBonus: 10 },
+  '？': { text: '？', role: 'punct', baseDamage: 10, punctBonus: 10 },
+  '！': { text: '！', role: 'punct', baseDamage: 10, punctBonus: 15 },
+  '！！！': { text: '！！！', role: 'punct', baseDamage: 10, punctBonus: 35 },
+
+  // Extra rebellious / easter egg ammo
+  摸鱼: { text: '摸鱼', role: 'word', baseDamage: 10, punctBonus: 0 },
+  摆烂: { text: '摆烂', role: 'word', baseDamage: 10, punctBonus: 0 },
+  下班: { text: '下班', role: 'word', baseDamage: 10, punctBonus: 0 },
+  打嗝: { text: '打嗝', role: 'word', baseDamage: 10, punctBonus: 0 },
+  好饱: { text: '好饱', role: 'word', baseDamage: 10, punctBonus: 0 },
+  咖啡: { text: '咖啡', role: 'word', baseDamage: 10, punctBonus: 0 },
+  工牌: { text: '工牌', role: 'word', baseDamage: 10, punctBonus: 0 },
+  起飞: { text: '起飞', role: 'word', baseDamage: 10, punctBonus: 0 },
+  闭嘴: { text: '闭嘴', role: 'word', baseDamage: 10, punctBonus: 0 },
+  牛马: { text: '牛马', role: 'word', baseDamage: 10, punctBonus: 0 },
+  念经: { text: '念经', role: 'word', baseDamage: 10, punctBonus: 0 },
+  赋能: { text: '赋能', role: 'word', baseDamage: 10, punctBonus: 0 },
+  抓手: { text: '抓手', role: 'word', baseDamage: 10, punctBonus: 0 },
+  大饼: { text: '大饼', role: 'word', baseDamage: 10, punctBonus: 0 },
+};
+
+export const FALLBACK_BASIC_AMMO: string[] = [
+  '收到',
+  '不改',
+  '。',
+  '明天',
+  '再说',
+  '吧',
+  '已读',
+  '乱回',
+  '？',
+  '带薪',
+  '拉屎',
+  '中',
+  '甩锅',
+  '归你',
+  '！',
+  '摸鱼',
+];
+
+export const STAGE_AMMO_DECK: Record<number, string[]> = {
+  1: ['收到', '不改', '。', '明天', '再说', '吧', '已读', '乱回', '？', '摸鱼'],
+  2: ['带薪', '拉屎', '中', '打嗝', '好饱', '收到', '不改', '。', '已读', '乱回', '？', '！'],
+  3: ['甩锅', '归你', '！', '离职', '发疯', '不干了', '！！！', '明天', '再说', '吧', '工牌', '起飞'],
+  4: ['收到', '不改', '。', '带薪', '拉屎', '中', '已读', '乱回', '？', '离职', '！！！', '摸鱼', '摆烂'],
+  5: ['已读', '乱回', '？', '甩锅', '归你', '！', '离职', '发疯', '！！！', '咖啡', '念经', '赋能'],
+  6: ['已读', '乱回', '？', '带薪', '拉屎', '中', '收到', '不改', '。', '明天', '再说', '吧', '甩锅', '归你', '！', '离职', '发疯', '不干了', '！！！', '打嗝', '工牌', '起飞'],
+};
+
+export const FALLBACK_QUIPS: string[] = [
+  '“虽然完全没逻辑，但老板CPU直接烧干了！”',
+  '“工位自言自语+1，周边同事纷纷戴上降噪耳机。”',
+  '“字不惊人死不休，靠纯正疯感逼退三米！”',
+  '“语义已碎成二维码，甲方扫完当场沉默。”',
+  '“只要我发疯够快，PUA就追不上我的脑回路！”',
+];
+
+export const GARBLED_GLYPHS = ['▓▒░', '※§╬', '¤ØΨ', '╳@#', '∆≈≠'];
