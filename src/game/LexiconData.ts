@@ -1,4 +1,4 @@
-import { TileRole, WordTileKind } from './types';
+import { GrammarRole, SemanticTone, TileRole, WordTileKind } from './types';
 
 export interface EnemyWordTemplate {
   text: string;
@@ -61,50 +61,66 @@ export const MUTATION_MAP: Record<string, string> = {
 export interface AmmoSpec {
   text: string;
   role: TileRole;
+  grammarRole: GrammarRole;
+  semanticTone: SemanticTone;
   baseDamage: number;
   punctBonus: number;
 }
 
 export const AMMO_SPECS: Record<string, AmmoSpec> = {
   // Core formula words
-  已读: { text: '已读', role: 'word', baseDamage: 10, punctBonus: 0 },
-  乱回: { text: '乱回', role: 'word', baseDamage: 10, punctBonus: 0 },
-  带薪: { text: '带薪', role: 'word', baseDamage: 10, punctBonus: 0 },
-  拉屎: { text: '拉屎', role: 'word', baseDamage: 10, punctBonus: 0 },
-  中: { text: '中', role: 'word', baseDamage: 10, punctBonus: 0 },
-  收到: { text: '收到', role: 'word', baseDamage: 10, punctBonus: 0 },
-  不改: { text: '不改', role: 'word', baseDamage: 10, punctBonus: 0 },
-  明天: { text: '明天', role: 'word', baseDamage: 10, punctBonus: 0 },
-  再说: { text: '再说', role: 'word', baseDamage: 10, punctBonus: 0 },
-  吧: { text: '吧', role: 'word', baseDamage: 10, punctBonus: 0 },
-  甩锅: { text: '甩锅', role: 'word', baseDamage: 10, punctBonus: 0 },
-  归你: { text: '归你', role: 'word', baseDamage: 10, punctBonus: 0 },
-  离职: { text: '离职', role: 'word', baseDamage: 14, punctBonus: 0 },
-  发疯: { text: '发疯', role: 'word', baseDamage: 14, punctBonus: 0 },
-  不干了: { text: '不干了', role: 'word', baseDamage: 14, punctBonus: 0 },
+  已读: { text: '已读', role: 'word', grammarRole: 'subject', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  乱回: { text: '乱回', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  带薪: { text: '带薪', role: 'word', grammarRole: 'subject', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  拉屎: { text: '拉屎', role: 'word', grammarRole: 'verb', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  中: { text: '中', role: 'word', grammarRole: 'particle', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  收到: { text: '收到', role: 'word', grammarRole: 'subject', semanticTone: 'pierce', baseDamage: 10, punctBonus: 0 },
+  不改: { text: '不改', role: 'word', grammarRole: 'verb', semanticTone: 'pierce', baseDamage: 10, punctBonus: 0 },
+  明天: { text: '明天', role: 'word', grammarRole: 'subject', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  再说: { text: '再说', role: 'word', grammarRole: 'verb', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  吧: { text: '吧', role: 'word', grammarRole: 'particle', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  甩锅: { text: '甩锅', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  归你: { text: '归你', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  离职: { text: '离职', role: 'word', grammarRole: 'verb', semanticTone: 'madness', baseDamage: 14, punctBonus: 0 },
+  发疯: { text: '发疯', role: 'word', grammarRole: 'verb', semanticTone: 'madness', baseDamage: 14, punctBonus: 0 },
+  不干了: { text: '不干了', role: 'word', grammarRole: 'verb', semanticTone: 'madness', baseDamage: 14, punctBonus: 0 },
 
   // Punctuation
-  '。': { text: '。', role: 'punct', baseDamage: 10, punctBonus: 10 },
-  '？': { text: '？', role: 'punct', baseDamage: 10, punctBonus: 10 },
-  '！': { text: '！', role: 'punct', baseDamage: 10, punctBonus: 15 },
-  '！！！': { text: '！！！', role: 'punct', baseDamage: 10, punctBonus: 35 },
+  '。': { text: '。', role: 'punct', grammarRole: 'punct', semanticTone: 'pierce', baseDamage: 10, punctBonus: 10 },
+  '？': { text: '？', role: 'punct', grammarRole: 'punct', semanticTone: 'jargon', baseDamage: 10, punctBonus: 10 },
+  '！': { text: '！', role: 'punct', grammarRole: 'punct', semanticTone: 'jargon', baseDamage: 10, punctBonus: 15 },
+  '！！！': { text: '！！！', role: 'punct', grammarRole: 'punct', semanticTone: 'madness', baseDamage: 10, punctBonus: 35 },
 
   // Extra rebellious / easter egg ammo
-  摸鱼: { text: '摸鱼', role: 'word', baseDamage: 10, punctBonus: 0 },
-  摆烂: { text: '摆烂', role: 'word', baseDamage: 10, punctBonus: 0 },
-  下班: { text: '下班', role: 'word', baseDamage: 10, punctBonus: 0 },
-  打嗝: { text: '打嗝', role: 'word', baseDamage: 10, punctBonus: 0 },
-  好饱: { text: '好饱', role: 'word', baseDamage: 10, punctBonus: 0 },
-  咖啡: { text: '咖啡', role: 'word', baseDamage: 10, punctBonus: 0 },
-  工牌: { text: '工牌', role: 'word', baseDamage: 10, punctBonus: 0 },
-  起飞: { text: '起飞', role: 'word', baseDamage: 10, punctBonus: 0 },
-  闭嘴: { text: '闭嘴', role: 'word', baseDamage: 10, punctBonus: 0 },
-  牛马: { text: '牛马', role: 'word', baseDamage: 10, punctBonus: 0 },
-  念经: { text: '念经', role: 'word', baseDamage: 10, punctBonus: 0 },
-  赋能: { text: '赋能', role: 'word', baseDamage: 10, punctBonus: 0 },
-  抓手: { text: '抓手', role: 'word', baseDamage: 10, punctBonus: 0 },
-  大饼: { text: '大饼', role: 'word', baseDamage: 10, punctBonus: 0 },
+  摸鱼: { text: '摸鱼', role: 'word', grammarRole: 'verb', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  摆烂: { text: '摆烂', role: 'word', grammarRole: 'verb', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  下班: { text: '下班', role: 'word', grammarRole: 'subject', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  打嗝: { text: '打嗝', role: 'word', grammarRole: 'verb', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  好饱: { text: '好饱', role: 'word', grammarRole: 'subject', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  咖啡: { text: '咖啡', role: 'word', grammarRole: 'subject', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
+  工牌: { text: '工牌', role: 'word', grammarRole: 'subject', semanticTone: 'pierce', baseDamage: 10, punctBonus: 0 },
+  起飞: { text: '起飞', role: 'word', grammarRole: 'verb', semanticTone: 'madness', baseDamage: 10, punctBonus: 0 },
+  闭嘴: { text: '闭嘴', role: 'word', grammarRole: 'verb', semanticTone: 'pierce', baseDamage: 10, punctBonus: 0 },
+  牛马: { text: '牛马', role: 'word', grammarRole: 'subject', semanticTone: 'pierce', baseDamage: 10, punctBonus: 0 },
+  念经: { text: '念经', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  赋能: { text: '赋能', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  抓手: { text: '抓手', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  大饼: { text: '大饼', role: 'word', grammarRole: 'subject', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
 };
+
+export function getAmmoSpec(text: string): AmmoSpec {
+  const known = AMMO_SPECS[text];
+  if (known) return known;
+  const isPunct = ['。', '？', '！', '！！！'].includes(text);
+  return {
+    text,
+    role: isPunct ? 'punct' : 'word',
+    grammarRole: isPunct ? 'punct' : 'verb',
+    semanticTone: text === '！！！' ? 'madness' : isPunct ? 'jargon' : 'pierce',
+    baseDamage: 10,
+    punctBonus: text === '！！！' ? 35 : text === '！' ? 15 : isPunct ? 10 : 0,
+  };
+}
 
 export const FALLBACK_BASIC_AMMO: string[] = [
   '收到',

@@ -13,6 +13,7 @@ import {
   FALLBACK_BASIC_AMMO,
   FALLBACK_QUIPS,
   GARBLED_GLYPHS,
+  getAmmoSpec,
   MUTATION_MAP,
   STAGE_AMMO_DECK,
 } from './LexiconData';
@@ -34,6 +35,7 @@ import {
   Rect,
   SaveProfile,
   WordTileKind,
+  WorkstationEvent,
 } from './types';
 
 export type { Block };
@@ -53,6 +55,8 @@ export interface PointerDragState {
   kind: 'enemy' | 'clip' | 'editor';
   tileId: number;
   sourceSlot?: number;
+  originX: number;
+  originY: number;
   startX: number;
   startY: number;
   x: number;
@@ -60,6 +64,19 @@ export interface PointerDragState {
   holdTime: number;
   movedDist: number;
   tapeRippedThisDrag: boolean;
+}
+
+export interface DragSpringEvent {
+  kind: 'enemy' | 'clip' | 'editor';
+  tileId: number;
+  slotIndex?: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  w: number;
+  h: number;
+  ammoTile?: AmmoTile;
 }
 
 export enum SemanticEffectType {
@@ -127,11 +144,12 @@ export interface SemanticFormulaRule {
 }
 
 /**
- * 逻辑匹配函数：根据发送指令解析出的字块列表，检索语义公式映射表并返回命中的公式规则
+ * 逻辑匹配函数（多重连击版）：检索语义公式映射表，返回所有命中的公式规则
  */
-export function matchSemanticFormulaMapping(tokens: string[]): SemanticFormulaRule | null {
-  if (tokens.length === 0) return null;
+export function matchAllSemanticFormulaMappings(tokens: string[]): SemanticFormulaRule[] {
+  if (tokens.length === 0) return [];
 
+  const matched: SemanticFormulaRule[] = [];
   for (const rule of Object.values(SPELL_FORMULAS)) {
     const hasRequired = rule.keywords.every((kw) => tokens.includes(kw));
     if (!hasRequired) continue;
@@ -152,10 +170,17 @@ export function matchSemanticFormulaMapping(tokens: string[]): SemanticFormulaRu
       continue;
     }
 
-    return rule;
+    matched.push(rule);
   }
 
-  return null;
+  return matched;
+}
+
+/**
+ * 逻辑匹配函数：根据发送指令解析出的字块列表，检索语义公式映射表并返回主命中规则
+ */
+export function matchSemanticFormulaMapping(tokens: string[]): SemanticFormulaRule | null {
+  return matchAllSemanticFormulaMappings(tokens)[0] ?? null;
 }
 
 /**
@@ -358,6 +383,11 @@ export class GameCore {
   public bossSquash = 0;
   public bossConfuseTimer = 0;
   public bossSlowTimer = 0;
+  public bossTypingDoubtTimer = 0;
+  public bossBlameAllyTimer = 0;
+  public blameSelfHarmTimer = 0;
+  public toiletKnockAnim = 0;
+  public toiletKnockTickTimer = 0;
 
   public playerHp = 100;
   public playerMaxHp = 100;
@@ -399,11 +429,16 @@ export class GameCore {
   public callouts: FloatingCallout[] = [];
   public previewMatch: FormulaMatchResult | null = null;
   public activeSemanticRule: SemanticFormulaRule | null = null;
+  public activeSemanticRules: SemanticFormulaRule[] = [];
   private lastPreviewFormulaKey = '';
   private pendingSendQueue: AmmoTile[][] = [];
   public renderCommandQueue: SemanticRenderCommand[] = [];
+  public dragSpringQueue: DragSpringEvent[] = [];
 
-  // Match telemetry for diagnosis
+  // Workstation Roguelike Event state
+  public activeSlackerEvent: WorkstationEvent | null = null;
+  public pendingSlackerEvents: WorkstationEvent[] = [];
+  public slackerEventTimer = 22;
   public shredCount = 0;
   public mutateCount = 0;
   public formulaCount = 0;
@@ -414,6 +449,8 @@ export class GameCore {
   public newlyUnlockedThisRun: string[] = [];
   public lastQuipBanner = '';
   public lastQuipTimer = 0;
+  public bestMvpQuote = '';
+  public bestMvpDamage = 0;
   public diagnosisReport: DiagnosisReport | null = null;
 
   // Pointer, Drag & Interactive UI Feedback
@@ -697,7 +734,7 @@ export class GameCore {
       this.bossHp = p0.hp;
       this.bossMaxHp = p0.hp;
       this.bossHpTrail = p0.hp;
-      this.initEditorSlots(p0.editorSlots);
+      this.initEditorSlots(Math.max(6, p0.editorSlots));
     } else {
       this.bossShield = level.shield;
       this.bossMaxShield = level.shield;
@@ -705,7 +742,7 @@ export class GameCore {
       this.bossHp = level.hp;
       this.bossMaxHp = level.hp;
       this.bossHpTrail = level.hp;
-      this.initEditorSlots(5);
+      this.initEditorSlots(6);
     }
 
     this.playerMaxHp = this.getMaxPlayerHp();
@@ -730,6 +767,11 @@ export class GameCore {
     this.bossSquash = 0;
     this.bossConfuseTimer = 0;
     this.bossSlowTimer = 0;
+    this.bossTypingDoubtTimer = 0;
+    this.bossBlameAllyTimer = 0;
+    this.blameSelfHarmTimer = 0;
+    this.toiletKnockAnim = 0;
+    this.toiletKnockTickTimer = 0;
 
     this.matchTimeLeft = level.durationSec;
     this.matchElapsed = 0;
@@ -749,7 +791,11 @@ export class GameCore {
     this.dragState = null;
     this.pendingSendQueue = [];
     this.renderCommandQueue = [];
+    this.dragSpringQueue = [];
 
+    this.activeSlackerEvent = null;
+    this.pendingSlackerEvents = [];
+    this.slackerEventTimer = 22;
     this.shredCount = 0;
     this.mutateCount = 0;
     this.formulaCount = 0;
@@ -761,11 +807,14 @@ export class GameCore {
     this.lastQuipBanner = level.tutorialHint;
     this.lastQuipTimer = 5.5;
     this.diagnosisReport = null;
+    this.bestMvpQuote = '';
+    this.bestMvpDamage = 0;
     this.sharePreviewToast = '';
 
     // Starter hand tailored to stage so first 3 seconds feel snappy
     this.lastPreviewFormulaKey = '';
     this.activeSemanticRule = null;
+    this.activeSemanticRules = [];
     this.seedStarterHand(level.id);
     this.recomputePreview(false);
 
@@ -805,16 +854,13 @@ export class GameCore {
   }
 
   private createAmmoTile(text: string, isSystemFallback = false): AmmoTile {
-    const spec = AMMO_SPECS[text] ?? {
-      text,
-      role: ['。', '？', '！', '！！！'].includes(text) ? 'punct' : 'word',
-      baseDamage: 10,
-      punctBonus: text === '！！！' ? 35 : text === '！' ? 15 : ['。', '？'].includes(text) ? 10 : 0,
-    };
+    const spec = getAmmoSpec(text);
     return {
       id: this.nextEntityId++,
       text: spec.text,
       role: spec.role,
+      grammarRole: spec.grammarRole,
+      semanticTone: spec.semanticTone,
       baseDamage: spec.baseDamage,
       punctBonus: spec.punctBonus,
       isSystemFallback,
@@ -960,6 +1006,11 @@ export class GameCore {
     // Active combat simulation
     this.matchElapsed += dt;
     this.matchTimeLeft = Math.max(0, this.matchTimeLeft - dt);
+    this.slackerEventTimer -= dt;
+    if (this.slackerEventTimer <= 0 && this.state === 'PLAYING' && !this.activeSlackerEvent && this.pendingSlackerEvents.length === 0) {
+      this.slackerEventTimer = 25;
+      this.triggerSlackerEventPopup();
+    }
 
     if (this.lastQuipTimer > 0) {
       this.lastQuipTimer = Math.max(0, this.lastQuipTimer - dt);
@@ -970,7 +1021,33 @@ export class GameCore {
     if (this.playerHitFlash > 0) this.playerHitFlash = Math.max(0, this.playerHitFlash - dt * 4);
     if (this.bossConfuseTimer > 0) this.bossConfuseTimer = Math.max(0, this.bossConfuseTimer - dt);
     if (this.bossSlowTimer > 0) this.bossSlowTimer = Math.max(0, this.bossSlowTimer - dt);
-    if (this.playerShieldTimer > 0) this.playerShieldTimer = Math.max(0, this.playerShieldTimer - dt);
+    if (this.bossTypingDoubtTimer > 0) this.bossTypingDoubtTimer = Math.max(0, this.bossTypingDoubtTimer - dt);
+    if (this.bossBlameAllyTimer > 0) {
+      this.bossBlameAllyTimer = Math.max(0, this.bossBlameAllyTimer - dt);
+      this.blameSelfHarmTimer -= dt;
+      if (this.blameSelfHarmTimer <= 0) {
+        this.blameSelfHarmTimer = 1.45;
+        this.damageBoss(8, true, false);
+        const bx = this.layout.bossZoneRect.x + this.layout.bossZoneRect.w * 0.55;
+        const by = this.layout.bossZoneRect.y + this.layout.bossZoneRect.h * 0.45;
+        this.spawnCallout(bx, by, '🍳 踢锅内讧 -8!', '隔壁部门弹回', '#EF4444');
+      }
+    }
+    if (this.toiletKnockAnim > 0) {
+      this.toiletKnockAnim = Math.max(0, this.toiletKnockAnim - dt * 2.6);
+    }
+    if (this.playerShieldTimer > 0) {
+      this.playerShieldTimer = Math.max(0, this.playerShieldTimer - dt);
+      this.toiletKnockTickTimer -= dt;
+      if (this.toiletKnockTickTimer <= 0) {
+        this.toiletKnockTickTimer = 1.1;
+        this.toiletKnockAnim = 1;
+        this.bridge.playSound('tap');
+        const doorX = this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5;
+        const doorY = this.layout.arenaRect.y + 8;
+        this.emitParticles(doorX, doorY, '#FEF08A', 5, 'spark');
+      }
+    }
     if (this.reflectShieldTimer > 0) this.reflectShieldTimer = Math.max(0, this.reflectShieldTimer - dt);
     if (this.glitchScreenTimer > 0) this.glitchScreenTimer = Math.max(0, this.glitchScreenTimer - dt);
     if (this.timeSlowScreenTimer > 0) this.timeSlowScreenTimer = Math.max(0, this.timeSlowScreenTimer - dt);
@@ -1028,9 +1105,13 @@ export class GameCore {
       }
     }
 
-    const bossFreezeFactor = this.bossConfuseTimer > 0 ? 0.1 : this.bossSlowTimer > 0 ? 0.3 : 1.0;
+    // Boss cannot spawn or volley while trapped in "对方正在输入中..." self-doubt!
+    const bossSpawnFactor =
+      this.bossTypingDoubtTimer > 0 ? 0 : this.bossConfuseTimer > 0 ? 0.1 : this.bossSlowTimer > 0 ? 0.3 : 1.0;
+    const bossFreezeFactor =
+      this.bossTypingDoubtTimer > 0 ? 0.08 : this.bossConfuseTimer > 0 ? 0.1 : this.bossSlowTimer > 0 ? 0.3 : 1.0;
 
-    this.spawnTimer -= dt * bossFreezeFactor;
+    this.spawnTimer -= dt * bossSpawnFactor;
     if (this.spawnTimer <= 0 && this.enemyTiles.length < 7) {
       this.spawnEnemyWord();
       this.spawnTimer = spawnInterval;
@@ -1038,7 +1119,7 @@ export class GameCore {
 
     // Volley (Level 5 & 6)
     if (this.currentLevel.volleyIntervalSec) {
-      this.volleyTimer -= dt * bossFreezeFactor;
+      this.volleyTimer -= dt * bossSpawnFactor;
       if (this.volleyTimer <= 3.0 && this.volleyTimer > 0) {
         this.volleyWarningTimer = this.volleyTimer;
       } else {
@@ -1096,14 +1177,96 @@ export class GameCore {
     }
   }
 
+  public triggerSlackerEventPopup(): void {
+    const allEvents: WorkstationEvent[] = [
+      {
+        id: 'coffee',
+        title: '☕ 偷喝老板冰美式',
+        subtitle: '提神醒脑 · 爆发心率',
+        icon: '☕',
+        description: '接下来 10 秒内，所有字块掉落与出招速度翻倍 (2x 速度)！',
+        effectType: 'coffee_speed',
+        color: '#FBBF24',
+      },
+      {
+        id: 'earphones',
+        title: '🎧 戴上 ANC 降噪耳机',
+        subtitle: '物理隔绝 · 赛博防护',
+        icon: '🎧',
+        description: '免疫下一枚红词压迫伤害 1 次，并直接转化为强力【离职！！！】反骨弹药！',
+        effectType: 'noise_cancelling',
+        color: '#22D3EE',
+      },
+      {
+        id: 'meeting',
+        title: '📅 临时拉会拖延战术',
+        subtitle: '职场太极 · 全场定身',
+        icon: '📅',
+        description: '用虚假会议打断敌方思维，全场敌方词块与 Boss 瞬间冻结 4 秒！',
+        effectType: 'delay_meeting',
+        color: '#A855F7',
+      },
+    ];
+
+    // Pick 3 distinct events randomly
+    const shuffled = [...allEvents].sort(() => Math.random() - 0.5);
+    this.pendingSlackerEvents = shuffled.slice(0, 3);
+    this.state = 'SLACKER_EVENT';
+    this.dragState = null;
+    this.bridge.playSound('unlock');
+  }
+
+  public selectSlackerEvent(event: WorkstationEvent): void {
+    this.activeSlackerEvent = event;
+    this.pendingSlackerEvents = [];
+    this.state = 'PLAYING';
+    this.bridge.playSound('mutate');
+
+    const cx = this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5;
+    const cy = this.layout.arenaRect.y + this.layout.arenaRect.h * 0.5;
+
+    if (event.effectType === 'coffee_speed') {
+      this.overdriveTimer = Math.max(this.overdriveTimer, 10.0);
+      this.spawnCallout(cx, cy, '☕ 冰美式入魂！(10s 2x狂暴)', '双倍输出', '#FBBF24');
+      this.emitParticles(cx, cy, '#FBBF24', 22, 'ring');
+    } else if (event.effectType === 'noise_cancelling') {
+      this.playerShieldTimer = Math.max(this.playerShieldTimer, 12.0);
+      this.addAmmoToClip('离职', true);
+      this.addAmmoToClip('！！！', true);
+      this.spawnCallout(cx, cy, '🎧 降噪耳机开启！免疫高危词+空投离职', '强力反骨', '#22D3EE');
+      this.emitParticles(cx, cy, '#22D3EE', 22, 'ring');
+    } else if (event.effectType === 'delay_meeting') {
+      this.bossConfuseTimer = Math.max(this.bossConfuseTimer, 4.0);
+      for (const tile of this.enemyTiles) {
+        tile.vy = -12; // bounce upward slightly
+        this.emitParticles(tile.x + tile.w * 0.5, tile.y + tile.h * 0.5, '#A855F7', 6, 'spark');
+      }
+      this.spawnCallout(cx, cy, '📅 虚假会议拖延！全场冻结 4s', '打断出招', '#A855F7');
+      this.emitParticles(cx, cy, '#A855F7', 22, 'ring');
+    }
+  }
   private spawnEnemyWord(forcedLane?: number): void {
     const arena = this.layout.arenaRect;
     const scale = this.layout.scale;
-    const mechanics = this.currentLevel.mechanics;
-
-    // Pick template weighted by level mechanics
-    const template = ENEMY_WORD_POOL[Math.floor(Math.random() * ENEMY_WORD_POOL.length)];
-    let kind: WordTileKind = template.kind;
+    const mechanics = this.currentLevel.mechanics || ['normal', 'high_risk'];
+    let kind: WordTileKind = mechanics[Math.floor(Math.random() * mechanics.length)] ?? 'normal';
+    const deck = STAGE_AMMO_DECK[this.currentLevel.id] || STAGE_AMMO_DECK[1];
+    const ammoText = deck[Math.floor(Math.random() * deck.length)] || '尽快';
+    const poolItem = ENEMY_WORD_POOL.find(p => p.text === ammoText) || {
+      text: ammoText,
+      kind: kind,
+      damage: 15,
+      shieldValue: 0,
+      rewardAmmo: [ammoText],
+      mutatedText: MUTATION_MAP[ammoText]
+    };
+    const template = {
+      text: poolItem.text,
+      damage: poolItem.damage,
+      shieldValue: poolItem.shieldValue,
+      rewardAmmo: poolItem.rewardAmmo,
+      mutatedText: poolItem.mutatedText ?? MUTATION_MAP[poolItem.text]
+    };
 
     const roll = Math.random();
     if (this.currentLevel.id === 4) {
@@ -1251,28 +1414,29 @@ export class GameCore {
     }
 
     if (this.playerShieldTimer > 0) {
-      this.playerShieldTimer = 0;
+      this.toiletKnockAnim = 1;
+      this.cameraShake = Math.max(this.cameraShake, 4.5);
       this.bridge.playSound('shield_block');
       const sx = tile.x + tile.w * 0.5;
-      const sy = this.layout.arenaRect.y + this.layout.arenaRect.h - 14;
+      const doorY = this.layout.arenaRect.y + 10;
       this.dispatchRenderCommand({
-        type: SemanticRenderCommandType.SHIELD_SHATTER,
+        type: SemanticRenderCommandType.REFLECT_BOUNCE,
         color: '#84CC16',
-        label: '🚽 护盾挡伤碎裂!',
-        durationSec: 0.85,
-        intensity: 1.1,
+        label: '🚪 门已反锁 · 敲不进来!',
+        durationSec: 0.65,
+        intensity: 1.0,
         origin: 'shield',
         x: sx,
-        y: sy,
+        y: this.layout.arenaRect.y + this.layout.arenaRect.h - 14,
       });
       this.spawnCallout(
         sx,
         tile.y,
-        '🛡️ 带薪如厕盾抵消伤害！',
-        '护盾碎裂',
+        '🚪 卫生间已反锁！',
+        'Boss 敲门无效 · 信号0格',
         '#84CC16'
       );
-      this.emitParticles(sx, tile.y, '#84CC16', 12, 'spark');
+      this.emitParticles(sx, doorY, '#84CC16', 10, 'spark');
       return;
     }
 
@@ -1322,9 +1486,9 @@ export class GameCore {
     this.spawnCallout(tile.x + tile.w * 0.5, tile.y, '⚡ 撕断胶带！', undefined, '#FEF08A');
   }
 
-  private shredEnemyTile(tile: EnemyTile): void {
+  private shredEnemyTile(tile: EnemyTile): boolean {
     const idx = this.enemyTiles.findIndex((t) => t.id === tile.id);
-    if (idx === -1) return;
+    if (idx === -1) return false;
 
     if (tile.kind === 'encrypted' && !tile.revealed) {
       this.bridge.playSound('tap');
@@ -1335,7 +1499,7 @@ export class GameCore {
         '用【已读+乱回+？】震出真身',
         '#22D3EE'
       );
-      return;
+      return false;
     }
 
     if (tile.kind === 'glue' && !tile.tapeRipped) {
@@ -1347,7 +1511,7 @@ export class GameCore {
         '按住并滑动撕开胶带',
         '#FEF08A'
       );
-      return;
+      return false;
     }
 
     if (tile.kind === 'chained' && tile.hp > 1) {
@@ -1357,7 +1521,7 @@ export class GameCore {
       this.bridge.playSound('shield_block');
       this.spawnCallout(tile.x + tile.w * 0.5, tile.y, '⛓️ 锁链裂开！再撕一次', undefined, '#94A3B8');
       this.emitParticles(tile.x + tile.w * 0.5, tile.y + tile.h * 0.5, '#CBD5E1', 10, 'spark');
-      return;
+      return false;
     }
 
     this.enemyTiles.splice(idx, 1);
@@ -1390,6 +1554,7 @@ export class GameCore {
       granted ? '已装填弹匣' : '弹匣已满',
       '#84CC16'
     );
+    return true;
   }
 
   private tapEnemyTile(tile: EnemyTile): void {
@@ -1497,6 +1662,10 @@ export class GameCore {
     return matchSemanticFormulaMapping(tokens);
   }
 
+  public matchSemanticCombos(tokens: string[]): SemanticFormulaRule[] {
+    return matchAllSemanticFormulaMappings(tokens);
+  }
+
   public lookupSemanticFormula(equipped: AmmoTile[]): SemanticFormulaRule | null {
     const tokens = equipped.map((t) => t.text);
     return this.matchSemanticCombo(tokens);
@@ -1507,47 +1676,63 @@ export class GameCore {
     if (equipped.length === 0) {
       this.previewMatch = null;
       this.activeSemanticRule = null;
+      this.activeSemanticRules = [];
       this.lastPreviewFormulaKey = '';
       return;
     }
 
-    const rule = this.lookupSemanticFormula(equipped);
-    this.activeSemanticRule = rule;
+    const tokens = equipped.map((t) => t.text);
+    const rules = this.matchSemanticCombos(tokens);
+    this.activeSemanticRules = rules;
+    this.activeSemanticRule = rules[0] ?? null;
 
-    const baseMatch = matchFormula(equipped, {
+    const previewResult = matchFormula(equipped, {
       punctBonusAdd: this.getPunctBonusAdd(),
       overDriveMultiplier: this.overdriveTimer > 0 ? 1.45 : 1.0,
       extraHeal: this.getExtraHeal(),
       shieldMultiplier: this.getShieldDamageMultiplier(),
+      activeCombo: this.comboCount,
     });
 
-    // Apply damage multiplier from GameCore's semantic formula lookup table
-    if (rule) {
-      const rawBase = equipped.reduce((sum, t) => sum + t.baseDamage, 0);
-      const rawPunct = equipped.reduce(
-        (sum, t) => sum + (t.punctBonus > 0 ? t.punctBonus + this.getPunctBonusAdd() : 0),
-        0
-      );
-      const overdriveMul = this.overdriveTimer > 0 ? 1.45 : 1.0;
-      const shieldMul = baseMatch.pierceShield ? this.getShieldDamageMultiplier() : 1.0;
-      baseMatch.totalDamage = Math.round(
-        Math.max(10, rawBase + rawPunct) * rule.damageMultiplier * overdriveMul * shieldMul
-      );
-    }
+    this.previewMatch = previewResult;
 
-    this.previewMatch = baseMatch;
+    // Live word-combo & free-syntax assembly feedback
+    const newKey =
+      rules.length > 0
+        ? rules.map((r) => r.comboKey).join('+') + `|${previewResult.syntaxTags.map((t) => t.id).join(',')}`
+        : previewResult.isFreeSyntax
+          ? `free:${previewResult.syntaxTags.map((t) => t.id).join(',')}`
+          : '';
 
-    // Live word-combo assembly feedback when a valid lookup rule becomes active
-    const newKey = rule?.comboKey ?? '';
-    if (emitComboFeedback && rule && newKey !== this.lastPreviewFormulaKey) {
-      this.bridge.playSound('unlock');
-      this.spawnCallout(
-        this.layout.editorRect.x + this.layout.editorRect.w * 0.5,
-        this.layout.editorRect.y - 14,
-        `⚡ 触发公式【${rule.comboKey}】×${rule.damageMultiplier}`,
-        rule.feedbackText,
-        baseMatch.definition.color
-      );
+    if (emitComboFeedback && newKey && newKey !== this.lastPreviewFormulaKey) {
+      if (rules.length >= 2) {
+        this.bridge.playSound('unlock');
+        this.spawnCallout(
+          this.layout.editorRect.x + this.layout.editorRect.w * 0.5,
+          this.layout.editorRect.y - 16,
+          `🔥 ${rules.length}连套娃！×${previewResult.comboMultiplier}`,
+          rules.map((r) => r.comboKey).join(' + '),
+          '#EC4899'
+        );
+      } else if (rules.length === 1) {
+        this.bridge.playSound('unlock');
+        this.spawnCallout(
+          this.layout.editorRect.x + this.layout.editorRect.w * 0.5,
+          this.layout.editorRect.y - 14,
+          `⚡ ${previewResult.sentenceTitle} ×${previewResult.comboMultiplier}`,
+          rules[0].feedbackText,
+          previewResult.definition.color
+        );
+      } else if (previewResult.isFreeSyntax) {
+        this.bridge.playSound('slot');
+        this.spawnCallout(
+          this.layout.editorRect.x + this.layout.editorRect.w * 0.5,
+          this.layout.editorRect.y - 14,
+          `✍️ ${previewResult.sentenceTitle} ×${previewResult.comboMultiplier}`,
+          previewResult.syntaxTags.map((t) => t.label).slice(0, 2).join(' · '),
+          previewResult.syntaxTags[0]?.color ?? '#84CC16'
+        );
+      }
     }
     this.lastPreviewFormulaKey = newKey;
   }
@@ -1571,6 +1756,28 @@ export class GameCore {
     if (existing) existing.popAnim = 1;
     this.editorSlots[slotIdx].tile = tile;
     this.ammoClip[clipIndex] = existing ?? null;
+    this.bridge.playSound('slot');
+    this.recomputePreview(true);
+    return true;
+  }
+
+  public swapEditorSlots(fromSlot: number, toSlot: number): boolean {
+    if (
+      fromSlot === toSlot ||
+      fromSlot < 0 ||
+      toSlot < 0 ||
+      fromSlot >= this.editorSlots.length ||
+      toSlot >= this.editorSlots.length
+    ) {
+      return false;
+    }
+    const a = this.editorSlots[fromSlot].tile;
+    if (!a) return false;
+    const b = this.editorSlots[toSlot].tile;
+    a.popAnim = 1;
+    if (b) b.popAnim = 1;
+    this.editorSlots[toSlot].tile = a;
+    this.editorSlots[fromSlot].tile = b ?? null;
     this.bridge.playSound('slot');
     this.recomputePreview(true);
     return true;
@@ -1617,6 +1824,13 @@ export class GameCore {
     return commands;
   }
 
+  public consumeDragSpringEvents(): DragSpringEvent[] {
+    if (this.dragSpringQueue.length === 0) return [];
+    const events = this.dragSpringQueue;
+    this.dragSpringQueue = [];
+    return events;
+  }
+
   public dispatchRenderCommand(command: SemanticRenderCommand): void {
     this.renderCommandQueue.push(command);
   }
@@ -1644,6 +1858,7 @@ export class GameCore {
     for (const s of this.editorSlots) s.tile = null;
     this.previewMatch = null;
     this.activeSemanticRule = null;
+    this.activeSemanticRules = [];
     this.lastPreviewFormulaKey = '';
   }
 
@@ -1669,17 +1884,34 @@ export class GameCore {
 
   /**
    * 施放言灵核心流程：
-   * 1. 解析编辑栏传入的字块列表 `blocks`
-   * 2. 调用匹配函数检索公式表（SPELL_FORMULAS）
-   * 3. 若匹配成功：结算公式倍率伤害、更新敌方生命值/护盾并触发特定视觉特效与状态
-   * 4. 若匹配失败：触发兜底“乱语”判定，结算基础噪声伤害并更新敌方生命值
+   * 1. 读取编辑栏字块组合（若未传入 `blocks` 则直接从 `editorSlots` 解析）
+   * 2. 调用公式匹配查找表（SPELL_FORMULAS）匹配语义公式或触发兜底乱语
+   * 3. 执行敌方护盾与生命值扣减（damageBoss）并处理阶段/胜利/顿帧超脱状态切换
    */
-  public processSpellcast(blocks: Block[]): FormulaMatchResult {
-    const validBlocks = blocks.filter((b): b is Block => Boolean(b && b.text));
+  public processSpellcast(blocks?: Block[]): FormulaMatchResult {
+    const readFromEditor = blocks === undefined;
+    const rawBlocks = readFromEditor ? this.parseEditorTiles() : blocks;
+    const validBlocks = rawBlocks.filter((b): b is Block => Boolean(b && b.text));
+
+    if (readFromEditor && validBlocks.length > 0) {
+      for (const s of this.editorSlots) s.tile = null;
+      this.previewMatch = null;
+      this.activeSemanticRule = null;
+      this.activeSemanticRules = [];
+      this.lastPreviewFormulaKey = '';
+    }
+
     if (validBlocks.length === 0) {
       return {
         definition: FALLBACK_DEFINITION,
+        matchedFormulas: [],
+        matchedRulesCount: 0,
         matchedWords: [],
+        syntaxTags: [],
+        comboMultiplier: 1.0,
+        sentenceTitle: FALLBACK_DEFINITION.name,
+        isFreeSyntax: false,
+        chainBonusRate: 0,
         totalDamage: 0,
         punctBonus: 0,
         pierceShield: false,
@@ -1697,12 +1929,13 @@ export class GameCore {
     }
 
     const tokens = validBlocks.map((t) => t.text);
-    const matchedRule = this.matchSemanticCombo(tokens);
+    const matchedRules = this.matchSemanticCombos(tokens);
     const result = matchFormula(validBlocks, {
       punctBonusAdd: this.getPunctBonusAdd(),
       overDriveMultiplier: this.overdriveTimer > 0 ? 1.45 : 1.0,
       extraHeal: this.getExtraHeal(),
       shieldMultiplier: this.getShieldDamageMultiplier(),
+      activeCombo: this.comboCount,
     });
 
     const sentence = tokens.join(' ');
@@ -1713,46 +1946,90 @@ export class GameCore {
 
     this.profile.totalFormulasFired += 1;
 
-    if (matchedRule) {
-      // 匹配成功：按公式映射表伤害倍率计算伤害值，更新敌方生命值并触发特定特效
-      const rawBase = validBlocks.reduce((sum, t) => sum + t.baseDamage, 0);
-      const rawPunct = validBlocks.reduce(
-        (sum, t) => sum + (t.punctBonus > 0 ? t.punctBonus + this.getPunctBonusAdd() : 0),
-        0
-      );
-      const overdriveMul = this.overdriveTimer > 0 ? 1.45 : 1.0;
-      const shieldMul = result.pierceShield ? this.getShieldDamageMultiplier() : 1.0;
-      result.totalDamage = Math.round(
-        Math.max(10, rawBase + rawPunct) * matchedRule.damageMultiplier * overdriveMul * shieldMul
-      );
-
-      const settledDamage = result.totalDamage + result.reflectDamage;
+    if (result.matchedFormulas.length > 0 || result.isFreeSyntax) {
+      // 匹配成功（单公式 / 多公式套娃 / 自由句式构筑）：叠加伤害、解锁全部触发图鉴并派发多重视觉反馈
+      const hadWeakness = this.bossTypingDoubtTimer > 0 || this.bossBlameAllyTimer > 0;
+      const weaknessMul = hadWeakness ? 1.25 : 1.0;
+      const settledDamage = Math.round((result.totalDamage + result.reflectDamage) * weaknessMul);
       const def = result.definition;
       this.comboCount += 1;
       this.maxCombo = Math.max(this.maxCombo, this.comboCount);
 
-      if (def.category === 'ultimate') this.ultimateCount += 1;
-      else if (def.category === 'formula') this.formulaCount += 1;
-      else if (def.category === 'egg') this.eggCount += 1;
+      if (result.matchedFormulas.length > 0) {
+        let profileUpdated = false;
+        for (const mf of result.matchedFormulas) {
+          if (mf.category === 'ultimate') this.ultimateCount += 1;
+          else if (mf.category === 'formula') this.formulaCount += 1;
+          else if (mf.category === 'egg') this.eggCount += 1;
 
-      if (def.category !== 'fallback' && !this.profile.unlockedCodex.includes(def.id)) {
-        this.profile.unlockedCodex.push(def.id);
-        this.newlyUnlockedThisRun.push(def.name);
-        this.unlockToast = `📖 解锁新言灵：【${def.name}】`;
-        this.unlockToastTimer = 3.0;
-        this.saveProfile();
+          if (mf.category !== 'fallback' && !this.profile.unlockedCodex.includes(mf.id)) {
+            this.profile.unlockedCodex.push(mf.id);
+            this.newlyUnlockedThisRun.push(mf.name);
+            this.unlockToast = `📖 解锁新言灵：【${mf.name}】`;
+            this.unlockToastTimer = 3.0;
+            profileUpdated = true;
+          }
+        }
+        if (profileUpdated) this.saveProfile();
+      } else {
+        // 自由成句也算有效出招计数
+        this.formulaCount += 1;
       }
 
-      this.lastQuipBanner = `${def.name} (${matchedRule.comboKey}) · ${matchedRule.feedbackText}`;
-      this.lastQuipTimer = 3.4;
+      const tagSummary = result.syntaxTags
+        .slice(0, 2)
+        .map((t) => t.label)
+        .join(' · ');
+      this.lastQuipBanner = `${result.sentenceTitle} (×${result.comboMultiplier})${hadWeakness ? ' · 🎯 破绽+25%' : tagSummary ? ` · ${tagSummary}` : ''}`;
+      this.lastQuipTimer = 3.5;
 
-      this.dispatchSemanticEffect(matchedRule.effectType, result, matchedRule);
-      this.damageBoss(settledDamage, result.pierceShield, result.trueDamage);
+      // 先派发多重语义/自由句式特效，再结算敌方扣血（若击破阶段/击败Boss则切换至 BOSS_PHASE_SHIFT / SETTLEMENT）
+      if (matchedRules.length > 0) {
+        this.dispatchMultiSemanticEffects(matchedRules, result);
+      } else {
+        this.dispatchFreeSyntaxEffect(result);
+      }
+      this.damageBoss(settledDamage, result.pierceShield || hadWeakness, result.trueDamage);
 
-      const isUlt = def.category === 'ultimate';
+      if (settledDamage > this.bestMvpDamage) {
+        this.bestMvpDamage = settledDamage;
+        this.bestMvpQuote = `${sentence} [${result.sentenceTitle}]`;
+      }
+
+      // Trigger signature Boss Comedy Performances & Weaknesses
+      for (const mf of result.matchedFormulas) {
+        if (mf.id === 'std_read_nonsense') {
+          this.bossTypingDoubtTimer = Math.max(this.bossTypingDoubtTimer, 3.0);
+        } else if (mf.id === 'std_blame_back') {
+          this.bossBlameAllyTimer = Math.max(this.bossBlameAllyTimer, 6.0);
+          this.blameSelfHarmTimer = 1.1;
+          this.spawnCallout(
+            targetX + 46,
+            targetY - 12,
+            '🏃 隔壁背锅侠参战!',
+            'Boss忙着踢锅露出破绽',
+            '#EF4444'
+          );
+        } else if (mf.id === 'std_paid_poop') {
+          this.toiletKnockAnim = 1;
+          this.toiletKnockTickTimer = 0.85;
+          this.spawnCallout(
+            this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5,
+            this.layout.arenaRect.y + 34,
+            '🔒 卫生间反锁 · 信号0格！',
+            'Boss气急败坏敲门中',
+            '#84CC16'
+          );
+        }
+      }
+
+      const isUlt = result.matchedFormulas.some((f) => f.category === 'ultimate');
+      const isMulti = result.matchedFormulas.length >= 2;
       const isCritHit =
         isUlt ||
-        matchedRule.damageMultiplier >= 1.7 ||
+        isMulti ||
+        hadWeakness ||
+        result.comboMultiplier >= 1.7 ||
         result.pierceShield ||
         this.comboCount >= 3;
       const critTier: Projectile['critTier'] = isUlt
@@ -1760,39 +2037,47 @@ export class GameCore {
         : isCritHit
           ? 'crit'
           : 'formula';
+      const projColor = isMulti
+        ? '#EC4899'
+        : result.isFreeSyntax
+          ? result.syntaxTags[0]?.color ?? '#84CC16'
+          : def.color;
 
       this.projectiles.push({
         id: this.nextEntityId++,
         text: sentence,
-        formulaTitle: def.name,
+        formulaTitle: hadWeakness ? `${result.sentenceTitle} · 破绽暴击` : result.sentenceTitle,
         x: startX,
         y: startY,
         targetX,
         targetY,
         progress: 0,
-        color: def.color,
+        color: projColor,
         isUltimate: isUlt,
         isCrit: isCritHit,
         critTier,
+        comboChainCount: result.matchedFormulas.length,
+        syntaxBadges: result.syntaxTags.slice(0, 3).map((t) => t.label),
         damage: settledDamage,
-        pierceShield: result.pierceShield,
+        pierceShield: result.pierceShield || hadWeakness,
         trueDamage: result.trueDamage,
-        radius: isUlt ? 32 : 18,
+        radius: isUlt || isMulti ? 32 : 20,
         damageApplied: true,
       });
     } else {
-      // 匹配失败：触发兜底“乱语”判定，结算基础噪声伤害并更新敌方生命值
+      // 未形成有效句式或公式：重置连击并触发兜底“乱语”判定
+      this.comboCount = 0;
       this.executeFallbackGibberish(validBlocks, result, sentence, startX, startY, targetX, targetY);
     }
 
-    // Apply tactical status & backlash settlement
+    // Apply stacked tactical status & backlash settlement
     if (result.confuseSec > 0) {
       this.bossConfuseTimer = Math.max(this.bossConfuseTimer, result.confuseSec);
-      this.spawnCallout(targetX, targetY + 26, `😵 乱码困惑 ${result.confuseSec}s！`, '出招打断', '#22D3EE');
+      this.spawnCallout(targetX, targetY + 26, `😵 乱码困惑 ${result.confuseSec.toFixed(1)}s！`, '出招打断', '#22D3EE');
     }
     if (result.slowSec > 0) {
       this.bossSlowTimer = Math.max(this.bossSlowTimer, result.slowSec);
-      this.spawnCallout(targetX, targetY + 26, `🐌 迟缓 ${result.slowSec}s (-70%攻速)`, undefined, '#A855F7');
+      this.spawnCallout(targetX, targetY + 26, `🐌 迟缓 ${result.slowSec.toFixed(1)}s (-70%攻速)`, undefined, '#A855F7');
     }
     if (result.shieldSec > 0) {
       this.playerShieldTimer = Math.max(this.playerShieldTimer, result.shieldSec);
@@ -1933,19 +2218,113 @@ export class GameCore {
     });
   }
 
+  private dispatchMultiSemanticEffects(
+    rules: SemanticFormulaRule[],
+    result: FormulaMatchResult
+  ): void {
+    const primary = rules[0] ?? null;
+    if (rules.length > 1) {
+      this.backlashFlashTimer = 0.85;
+      this.backlashFlashColor = '#EC4899';
+      this.backlashLabel = `🔥 ${rules.length}连言灵 · ×${result.comboMultiplier}`;
+    }
+
+    const dispatchedTypes = new Set<SemanticEffectType>();
+    for (const rule of rules) {
+      if (!dispatchedTypes.has(rule.effectType)) {
+        dispatchedTypes.add(rule.effectType);
+        this.dispatchSemanticEffect(rule.effectType, result, rule, false);
+      }
+    }
+
+    const hasOverdrive = rules.some((r) => r.effectType === SemanticEffectType.OVERDRIVE_NUKE);
+    if (hasOverdrive || rules.length >= 2) {
+      this.bridge.playSound(hasOverdrive ? 'fire_ultimate' : 'fire_formula');
+      this.bridge.vibrate('heavy');
+      this.hitstopTimer = hasOverdrive ? 0.07 : 0.05;
+      this.cameraShake = Math.max(this.cameraShake, hasOverdrive ? 17 : 13);
+      this.state = 'HITSTOP_OR_OVERDRIVE';
+    } else if (primary && primary.effectType !== SemanticEffectType.NONE) {
+      this.bridge.playSound('fire_formula');
+      this.bridge.vibrate('medium');
+      this.hitstopTimer = 0.04;
+      this.cameraShake = Math.max(this.cameraShake, 9);
+      this.state = 'HITSTOP_OR_OVERDRIVE';
+    }
+  }
+
+  private dispatchFreeSyntaxEffect(result: FormulaMatchResult): void {
+    const cx = this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5;
+    const cy = this.layout.arenaRect.y + this.layout.arenaRect.h * 0.5;
+    const topTag = result.syntaxTags[0];
+    const fxColor = topTag?.color ?? '#84CC16';
+
+    this.backlashFlashTimer = 0.65;
+    this.backlashFlashColor = fxColor;
+    this.backlashLabel = `✍️ ${result.sentenceTitle} · ×${result.comboMultiplier}`;
+    this.emitParticles(cx, cy, fxColor, 18, 'spark');
+
+    if (result.confuseSec > 0) {
+      this.glitchScreenTimer = Math.max(this.glitchScreenTimer, 1.5);
+      this.dispatchRenderCommand({
+        type: SemanticRenderCommandType.GLITCH_SCREEN,
+        color: '#22D3EE',
+        label: topTag?.label ?? '阴阳乱码',
+        durationSec: 1.5,
+        intensity: 0.85,
+      });
+    }
+    if (result.pierceShield) {
+      this.dispatchRenderCommand({
+        type: SemanticRenderCommandType.SHIELD_SHATTER,
+        color: '#F59E0B',
+        label: topTag?.label ?? '自由破甲',
+        durationSec: 0.8,
+        intensity: 1.0,
+        origin: 'boss',
+      });
+    }
+    if (result.healAmount > 0) {
+      this.dispatchRenderCommand({
+        type: SemanticRenderCommandType.SHIELD_HEAL,
+        color: '#84CC16',
+        label: topTag?.label ?? '摸鱼养生',
+        durationSec: 1.1,
+        intensity: 0.85,
+        origin: 'shield',
+      });
+    }
+    if (!result.confuseSec && !result.pierceShield && !result.healAmount) {
+      this.dispatchRenderCommand({
+        type: SemanticRenderCommandType.BACKLASH_BURST,
+        color: fxColor,
+        label: result.sentenceTitle,
+        durationSec: 0.75,
+        intensity: 1.0,
+      });
+    }
+
+    this.bridge.playSound('fire_formula');
+    this.bridge.vibrate('medium');
+    this.hitstopTimer = 0.032;
+    this.cameraShake = Math.max(this.cameraShake, 8);
+    this.state = 'HITSTOP_OR_OVERDRIVE';
+  }
+
   private dispatchSemanticEffect(
     effectType: SemanticEffectType,
     result: FormulaMatchResult,
-    rule: SemanticFormulaRule | null
+    rule: SemanticFormulaRule | null,
+    applyStateTransition = true
   ): void {
     const def = result.definition;
     const cx = this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5;
     const cy = this.layout.arenaRect.y + this.layout.arenaRect.h * 0.5;
 
-    if (rule) {
+    if (rule && result.matchedRulesCount <= 1) {
       this.backlashFlashTimer = 0.7;
       this.backlashFlashColor = def.color;
-      this.backlashLabel = `⚡ ${rule.comboKey} · ${rule.damageMultiplier}x`;
+      this.backlashLabel = `⚡ ${rule.comboKey} · ${result.comboMultiplier}x`;
     }
 
     switch (effectType) {
@@ -2044,21 +2423,23 @@ export class GameCore {
         break;
     }
 
-    if (effectType === SemanticEffectType.OVERDRIVE_NUKE) {
-      this.bridge.playSound('fire_ultimate');
-      this.bridge.vibrate('heavy');
-      this.hitstopTimer = 0.065;
-      this.cameraShake = 16;
-      this.state = 'HITSTOP_OR_OVERDRIVE';
-    } else if (effectType !== SemanticEffectType.NONE) {
-      this.bridge.playSound('fire_formula');
-      this.bridge.vibrate('medium');
-      this.hitstopTimer = 0.04;
-      this.cameraShake = 9;
-      this.state = 'HITSTOP_OR_OVERDRIVE';
-    } else {
-      this.bridge.playSound('fire_normal');
-      this.cameraShake = 4;
+    if (applyStateTransition) {
+      if (effectType === SemanticEffectType.OVERDRIVE_NUKE) {
+        this.bridge.playSound('fire_ultimate');
+        this.bridge.vibrate('heavy');
+        this.hitstopTimer = 0.065;
+        this.cameraShake = 16;
+        this.state = 'HITSTOP_OR_OVERDRIVE';
+      } else if (effectType !== SemanticEffectType.NONE) {
+        this.bridge.playSound('fire_formula');
+        this.bridge.vibrate('medium');
+        this.hitstopTimer = 0.04;
+        this.cameraShake = 9;
+        this.state = 'HITSTOP_OR_OVERDRIVE';
+      } else {
+        this.bridge.playSound('fire_normal');
+        this.cameraShake = 4;
+      }
     }
 
     // Apply explicit SemanticSpecialEffect flags from the SPELL_FORMULAS rule
@@ -2116,16 +2497,21 @@ export class GameCore {
     );
 
     const critTier = proj.critTier ?? (proj.isUltimate ? 'ultimate' : proj.isCrit ? 'crit' : 'normal');
+    const chainCount = proj.comboChainCount ?? 0;
     const badgeText =
       critTier === 'ultimate'
-        ? '💥 超脱暴击!!'
-        : critTier === 'crit'
-          ? proj.pierceShield
-            ? '🔨 破甲暴击!'
-            : '⚡ 暴击!'
-          : critTier === 'formula'
-            ? '✨ 言灵命中'
-            : undefined;
+        ? chainCount >= 2
+          ? `💥 ${chainCount}连超脱核爆!!`
+          : '💥 超脱暴击!!'
+        : chainCount >= 2
+          ? `🔥 ${chainCount}连套娃暴击!`
+          : critTier === 'crit'
+            ? proj.pierceShield
+              ? '🔨 破甲暴击!'
+              : '⚡ 暴击!'
+            : critTier === 'formula'
+              ? '✨ 言灵命中'
+              : undefined;
 
     this.spawnCallout(
       proj.targetX + (Math.random() - 0.5) * 44,
@@ -2265,6 +2651,8 @@ export class GameCore {
       ultimateCount: this.ultimateCount,
       maxCombo: this.maxCombo,
       newlyUnlockedCodex: [...this.newlyUnlockedThisRun],
+      mvpQuote: this.bestMvpQuote,
+      mvpDamage: this.bestMvpDamage,
     };
   }
 
@@ -2275,10 +2663,16 @@ export class GameCore {
         verdict: '“忍耐度在需求海洋里彻底耗尽……建议先去天赋树点满摸鱼护体，明早再战！”',
       };
     }
-    if (this.ultimateCount >= 1 && this.comboCount >= 3) {
+    if (this.bestMvpDamage >= 300 || this.ultimateCount >= 2) {
       return {
-        title: '精神状态已超脱',
-        verdict: '“面对连环 PUA 面不改色，随手甩出【离职！！！】完成工位羽化飞升！”',
+        title: '董事长最怕的已读不回侠',
+        verdict: `“凭一己之力用高能金句【${this.bestMvpQuote || '离职！！！'}】轰出 ${this.bestMvpDamage} 点精神暴击，老板群内连发三个问号后当场退群！”`,
+      };
+    }
+    if (this.comboCount >= 4 || this.formulaCount >= 5) {
+      return {
+        title: '太极宗师级摸鱼圣体',
+        verdict: '“字句连击如行云流水，把无理催促当成摇篮曲，摸鱼境界已登峰造极。”',
       };
     }
     if (this.mutateCount >= 3 || this.shredCount >= 8) {
@@ -2473,6 +2867,8 @@ export class GameCore {
         this.dragState = {
           kind: 'enemy',
           tileId: tile.id,
+          originX: tile.x,
+          originY: tile.y,
           startX: x,
           startY: y,
           x,
@@ -2495,6 +2891,8 @@ export class GameCore {
           kind: 'clip',
           tileId: tile.id,
           sourceSlot: i,
+          originX: r.x,
+          originY: r.y,
           startX: x,
           startY: y,
           x,
@@ -2517,6 +2915,8 @@ export class GameCore {
           kind: 'editor',
           tileId: slot.tile.id,
           sourceSlot: i,
+          originX: r.x,
+          originY: r.y,
           startX: x,
           startY: y,
           x,
@@ -2578,13 +2978,14 @@ export class GameCore {
           pointInRect(tile.x + tile.w * 0.5, tile.y + tile.h * 0.5, shred, 30);
       }
       this.hoveredEditorSlotIndex = -1;
-    } else if (this.dragState.kind === 'clip') {
+    } else if (this.dragState.kind === 'clip' || this.dragState.kind === 'editor') {
       this.shredderHoverActive = false;
       let bestSlot = -1;
       let bestDist = Infinity;
       for (let i = 0; i < this.editorSlotRects.length; i++) {
+        if (this.dragState.kind === 'editor' && i === this.dragState.sourceSlot) continue;
         const r = this.editorSlotRects[i];
-        if (pointInRect(x, y, r, 30)) {
+        if (pointInRect(x, y, r, 28)) {
           const dSlot = dist(x, y, r.x + r.w * 0.5, r.y + r.h * 0.5);
           if (dSlot < bestDist) {
             bestDist = dSlot;
@@ -2625,25 +3026,64 @@ export class GameCore {
       const tile = this.enemyTiles.find((e) => e.id === drag.tileId);
       if (!tile) return;
 
+      const arena = this.layout.arenaRect;
+      const clampedOriginX = Math.max(arena.x + 8, Math.min(arena.x + arena.w - tile.w - 8, drag.originX));
+      const clampedOriginY = Math.max(arena.y + 8, Math.min(arena.y + arena.h - tile.h - 12, drag.originY));
+
       // Magnetic 30px drop into Shredder
       const shred = this.layout.shredderRect;
       if (pointInRect(x, y, shred, 30) || pointInRect(tile.x + tile.w * 0.5, tile.y + tile.h * 0.5, shred, 30)) {
-        this.shredEnemyTile(tile);
+        const shredded = this.shredEnemyTile(tile);
+        if (!shredded) {
+          const fromX = tile.x;
+          const fromY = tile.y;
+          tile.x = clampedOriginX;
+          tile.y = clampedOriginY;
+          this.dragSpringQueue.push({
+            kind: 'enemy',
+            tileId: tile.id,
+            fromX,
+            fromY,
+            toX: tile.x,
+            toY: tile.y,
+            w: tile.w,
+            h: tile.h,
+          });
+        }
         return;
       }
 
-      // Clamp back into arena
-      const arena = this.layout.arenaRect;
-      tile.x = Math.max(arena.x + 8, Math.min(arena.x + arena.w - tile.w - 8, tile.x));
-      tile.y = Math.max(arena.y + 8, Math.min(arena.y + arena.h - tile.h - 12, tile.y));
-
       if (isTap && !drag.tapeRippedThisDrag) {
+        tile.x = Math.max(arena.x + 8, Math.min(arena.x + arena.w - tile.w - 8, tile.x));
+        tile.y = Math.max(arena.y + 8, Math.min(arena.y + arena.h - tile.h - 12, tile.y));
         this.tapEnemyTile(tile);
+        return;
+      }
+
+      // Invalid drop region: spring back smoothly to original position before drag
+      const fromX = tile.x;
+      const fromY = tile.y;
+      tile.x = clampedOriginX;
+      tile.y = clampedOriginY;
+      this.dragSpringQueue.push({
+        kind: 'enemy',
+        tileId: tile.id,
+        fromX,
+        fromY,
+        toX: tile.x,
+        toY: tile.y,
+        w: tile.w,
+        h: tile.h,
+      });
+      if (!drag.tapeRippedThisDrag) {
+        this.bridge.playSound('tap');
       }
       return;
     }
 
     if (drag.kind === 'clip' && drag.sourceSlot !== undefined) {
+      const tile = this.ammoClip[drag.sourceSlot];
+      const slotRect = this.clipSlotRects[drag.sourceSlot];
       if (isTap) {
         this.moveClipToEditor(drag.sourceSlot);
         return;
@@ -2663,21 +3103,71 @@ export class GameCore {
           }
         }
       }
+      let moved = false;
       if (bestSlot !== -1) {
-        this.moveClipToEditor(drag.sourceSlot, bestSlot);
+        moved = this.moveClipToEditor(drag.sourceSlot, bestSlot);
       } else if (pointInRect(x, y, this.layout.editorRect, 20)) {
-        this.moveClipToEditor(drag.sourceSlot);
+        moved = this.moveClipToEditor(drag.sourceSlot);
+      }
+      if (!moved && tile && slotRect) {
+        this.dragSpringQueue.push({
+          kind: 'clip',
+          tileId: tile.id,
+          slotIndex: drag.sourceSlot,
+          fromX: drag.x - slotRect.w * 0.5,
+          fromY: drag.y - slotRect.h * 0.5,
+          toX: slotRect.x,
+          toY: slotRect.y,
+          w: slotRect.w,
+          h: slotRect.h,
+          ammoTile: tile,
+        });
+        this.bridge.playSound('tap');
       }
       return;
     }
 
     if (drag.kind === 'editor' && drag.sourceSlot !== undefined) {
+      const tile = this.editorSlots[drag.sourceSlot]?.tile;
+      const slotRect = this.editorSlotRects[drag.sourceSlot];
       if (isTap) {
         this.returnEditorToClip(drag.sourceSlot);
         return;
       }
-      if (pointInRect(x, y, this.layout.clipRect, 24)) {
-        this.returnEditorToClip(drag.sourceSlot);
+      let moved = false;
+      // Allow dragging editor tile onto another editor slot to swap word order!
+      let targetEditorSlot = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < this.editorSlotRects.length; i++) {
+        if (i === drag.sourceSlot) continue;
+        const r = this.editorSlotRects[i];
+        if (pointInRect(x, y, r, 16)) {
+          const d = dist(x, y, r.x + r.w * 0.5, r.y + r.h * 0.5);
+          if (d < bestDist) {
+            bestDist = d;
+            targetEditorSlot = i;
+          }
+        }
+      }
+      if (targetEditorSlot !== -1) {
+        moved = this.swapEditorSlots(drag.sourceSlot, targetEditorSlot);
+      } else if (pointInRect(x, y, this.layout.clipRect, 24)) {
+        moved = this.returnEditorToClip(drag.sourceSlot);
+      }
+      if (!moved && tile && slotRect) {
+        this.dragSpringQueue.push({
+          kind: 'editor',
+          tileId: tile.id,
+          slotIndex: drag.sourceSlot,
+          fromX: drag.x - slotRect.w * 0.5,
+          fromY: drag.y - slotRect.h * 0.5,
+          toX: slotRect.x,
+          toY: slotRect.y,
+          w: slotRect.w,
+          h: slotRect.h,
+          ammoTile: tile,
+        });
+        this.bridge.playSound('tap');
       }
     }
   }

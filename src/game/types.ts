@@ -5,11 +5,22 @@ export type GameState =
   | 'TALENTS'
   | 'CODEX'
   | 'PLAYING'
+  | 'SLACKER_EVENT'
   | 'WAVE_TRANSITION'
   | 'BOSS_PHASE_SHIFT'
   | 'HITSTOP_OR_OVERDRIVE'
   | 'PAUSED'
   | 'SETTLEMENT';
+
+export interface WorkstationEvent {
+  id: string;
+  title: string;
+  subtitle: string;
+  icon: string;
+  description: string;
+  effectType: 'coffee_speed' | 'noise_cancelling' | 'delay_meeting';
+  color: string;
+}
 
 export type WordTileKind =
   | 'normal'
@@ -21,6 +32,17 @@ export type WordTileKind =
   | 'chained';
 
 export type TileRole = 'word' | 'punct';
+
+export type GrammarRole = 'subject' | 'verb' | 'particle' | 'punct';
+
+export type SemanticTone = 'slacker' | 'pierce' | 'jargon' | 'madness';
+
+export interface SyntaxBadge {
+  id: string;
+  label: string;
+  detail: string;
+  color: string;
+}
 
 export interface EnemyTile {
   id: number;
@@ -54,6 +76,8 @@ export interface AmmoTile {
   id: number;
   text: string;
   role: TileRole;
+  grammarRole?: GrammarRole;
+  semanticTone?: SemanticTone;
   baseDamage: number;
   punctBonus: number;
   isSystemFallback?: boolean;
@@ -80,6 +104,8 @@ export interface Projectile {
   isUltimate: boolean;
   isCrit?: boolean;
   critTier?: 'normal' | 'formula' | 'crit' | 'ultimate';
+  comboChainCount?: number;
+  syntaxBadges?: string[];
   damage: number;
   pierceShield: boolean;
   trueDamage: boolean;
@@ -149,7 +175,14 @@ export type SemanticVisualFx =
 
 export interface FormulaMatchResult {
   definition: FormulaDefinition;
+  matchedFormulas: FormulaDefinition[];
+  matchedRulesCount: number;
   matchedWords: string[];
+  syntaxTags: SyntaxBadge[];
+  comboMultiplier: number;
+  sentenceTitle: string;
+  isFreeSyntax: boolean;
+  chainBonusRate: number;
   totalDamage: number;
   punctBonus: number;
   pierceShield: boolean;
@@ -230,6 +263,8 @@ export interface DiagnosisReport {
   ultimateCount: number;
   maxCombo: number;
   newlyUnlockedCodex: string[];
+  mvpQuote?: string;
+  mvpDamage?: number;
 }
 
 export interface Rect {
