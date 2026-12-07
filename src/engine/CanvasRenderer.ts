@@ -363,9 +363,9 @@ export class CanvasRenderer {
     ctx.font = `900 ${Math.round(28 * scale)}px ${FONT_STACK}`;
     ctx.lineWidth = 5;
     ctx.strokeStyle = PALETTE.ink;
-    ctx.strokeText('字面意思 / 职场言灵', cx, cy - 30);
+    ctx.strokeText('字面意思', cx, cy - 30);
     ctx.fillStyle = PALETTE.stickyYellow;
-    ctx.fillText('字面意思 / 职场言灵', cx, cy - 30);
+    ctx.fillText('字面意思', cx, cy - 30);
 
     ctx.fillStyle = PALETTE.textMuted;
     ctx.font = `700 ${Math.round(13 * scale)}px ${FONT_STACK}`;
@@ -467,23 +467,15 @@ export class CanvasRenderer {
     ctx.textBaseline = 'middle';
 
     // "字面意思" with thick white & black comic double outline
-    ctx.font = `900 ${Math.round(38 * scale)}px ${FONT_STACK}`;
-    ctx.lineWidth = 7;
+    ctx.font = `900 ${Math.round(44 * scale)}px ${FONT_STACK}`;
+    ctx.lineWidth = 8;
     ctx.strokeStyle = PALETTE.ink;
-    ctx.strokeText('字面意思', cx + 2, titleY + Math.round(8 * scale));
+    ctx.strokeText('字面意思', cx + 2, titleY + Math.round(20 * scale));
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#FFFFFF';
-    ctx.strokeText('字面意思', cx, titleY + Math.round(6 * scale));
-    ctx.fillStyle = PALETTE.ink;
-    ctx.fillText('字面意思', cx, titleY + Math.round(6 * scale));
-
-    // "职场言灵" in vibrant hot coral with comic ink outline
-    ctx.font = `900 ${Math.round(34 * scale)}px ${FONT_STACK}`;
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.strokeText('职场言灵', cx + 2, titleY + Math.round(50 * scale));
+    ctx.strokeText('字面意思', cx, titleY + Math.round(18 * scale));
     ctx.fillStyle = PALETTE.coral;
-    ctx.fillText('职场言灵', cx, titleY + Math.round(48 * scale));
+    ctx.fillText('字面意思', cx, titleY + Math.round(18 * scale));
 
     // Subtitle pill card
     const subW = Math.min(stage.w - pad * 2, Math.round(310 * scale));
@@ -491,7 +483,7 @@ export class CanvasRenderer {
     this.drawComicCard(
       ctx,
       cx - subW * 0.5,
-      titleY + Math.round(74 * scale),
+      titleY + Math.round(52 * scale),
       subW,
       subH,
       8,
@@ -501,7 +493,7 @@ export class CanvasRenderer {
     );
     ctx.fillStyle = PALETTE.ink;
     ctx.font = `800 ${Math.round(12 * scale)}px ${FONT_STACK}`;
-    ctx.fillText('撕碎画饼 · 篡改大屎 · 拼词怼翻老板', cx, titleY + Math.round(88 * scale));
+    ctx.fillText('撕碎画饼 · 篡改大屎 · 拼词怼翻老板', cx, titleY + Math.round(66 * scale));
 
     // Bottom Menu Card Cluster
     const btnW = stage.w - pad * 2;
@@ -762,9 +754,9 @@ export class CanvasRenderer {
       const branchColor =
         branch.id === 'slacker'
           ? PALETTE.mint
-          : branch.id === 'dismantler'
-            ? PALETTE.orange
-            : PALETTE.coral;
+          : branch.id === 'crit_bomb'
+            ? PALETTE.coral
+            : PALETTE.sky;
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';

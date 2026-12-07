@@ -224,7 +224,7 @@ export interface LevelConfig {
   rewardShards: number;
 }
 
-export type TalentBranchId = 'slacker' | 'dismantler' | 'madman';
+export type TalentBranchId = 'slacker' | 'crit_bomb' | 'reflect_shield';
 
 export interface TalentNode {
   id: string;

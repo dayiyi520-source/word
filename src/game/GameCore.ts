@@ -439,6 +439,7 @@ export class GameCore {
   public activeSlackerEvent: WorkstationEvent | null = null;
   public pendingSlackerEvents: WorkstationEvent[] = [];
   public slackerEventTimer = 22;
+  public slackerPulseTimer = 15;
   public shredCount = 0;
   public mutateCount = 0;
   public formulaCount = 0;
@@ -589,35 +590,55 @@ export class GameCore {
   }
 
   private getMaxPlayerHp(): number {
-    return 100 + (this.hasTalent('slacker_1') ? 20 : 0);
+    return 100 + (this.hasTalent('slacker_1') ? 25 : 0);
   }
 
   private getExtraHeal(): number {
-    return this.hasTalent('slacker_2') ? 10 : 0;
+    return this.hasTalent('slacker_2') ? 12 : 0;
   }
 
   private getIncomingDamageScale(): number {
-    return this.hasTalent('slacker_3') ? 0.8 : 1.0;
-  }
-
-  private getGlueHoldThreshold(): number {
-    return this.hasTalent('dismantler_2') ? 0.12 : 0.25;
-  }
-
-  private getShieldDamageMultiplier(): number {
-    return this.hasTalent('dismantler_3') ? 1.3 : 1.0;
-  }
-
-  private getMutateDamageMultiplier(): number {
-    return this.hasTalent('dismantler_3') ? 1.4 : 1.0;
+    return this.hasTalent('slacker_3') ? 0.75 : 1.0;
   }
 
   private getPunctBonusAdd(): number {
-    return this.hasTalent('madman_1') ? 10 : 0;
+    return this.hasTalent('crit_bomb_1') ? 15 : 0;
+  }
+
+  private getCritChanceBonus(): number {
+    return this.hasTalent('crit_bomb_2') ? 0.2 : 0;
+  }
+
+  private getCritDamageMultiplier(): number {
+    return this.hasTalent('crit_bomb_3') ? 1.6 : 1.0;
+  }
+
+  private getStartingShieldBonus(): number {
+    return this.hasTalent('reflect_shield_1') ? 20 : 0;
+  }
+
+  private getReflectDurationBonus(): number {
+    return this.hasTalent('reflect_shield_2') ? 3.0 : 0;
+  }
+
+  private getReflectDamageMultiplier(): number {
+    return this.hasTalent('reflect_shield_2') ? 2.0 : 1.0;
+  }
+
+  private getGlueHoldThreshold(): number {
+    return this.hasTalent('reflect_shield_1') ? 0.12 : 0.25;
   }
 
   private getDesperateDuration(): number {
-    return this.hasTalent('madman_3') ? 3.0 : 1.5;
+    return this.hasTalent('crit_bomb_3') ? 3.0 : 1.5;
+  }
+
+  private getMutateDamageMultiplier(): number {
+    return this.hasTalent('crit_bomb_3') ? 1.4 : 1.0;
+  }
+
+  private getShieldDamageMultiplier(): number {
+    return this.hasTalent('crit_bomb_3') ? 1.3 : 1.0;
   }
 
   // Navigation Actions
@@ -749,7 +770,8 @@ export class GameCore {
     this.playerHp = this.playerMaxHp;
     this.playerHpTrail = this.playerMaxHp;
     this.playerShieldTimer = 0;
-    this.reflectShieldTimer = 0;
+    this.reflectShieldTimer = this.getStartingShieldBonus() > 0 ? 6.0 + this.getReflectDurationBonus() : 0;
+    this.slackerPulseTimer = 15.0;
     this.glitchScreenTimer = 0;
     this.timeSlowScreenTimer = 0;
     this.backlashFlashTimer = 0;
@@ -1055,6 +1077,25 @@ export class GameCore {
     if (this.desperateTimer > 0) this.desperateTimer = Math.max(0, this.desperateTimer - dt);
     if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
 
+    // Slacker talent 2: 茶水间脉冲 - 每隔 15 秒自动恢复 8 点忍耐度
+    if (this.hasTalent('slacker_2')) {
+      this.slackerPulseTimer -= dt;
+      if (this.slackerPulseTimer <= 0) {
+        this.slackerPulseTimer = 15.0;
+        const healAmt = 8 + this.getExtraHeal();
+        const prevHp = this.playerHp;
+        this.playerHp = Math.min(this.playerMaxHp, this.playerHp + healAmt);
+        const actual = this.playerHp - prevHp;
+        if (actual > 0) {
+          const cx = this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5;
+          const cy = this.layout.arenaRect.y + this.layout.arenaRect.h * 0.7;
+          this.spawnCallout(cx, cy, `☕ 茶水间脉冲 +${actual} 忍耐度`, '摸鱼圣体自动回血', '#84CC16');
+          this.emitParticles(cx, cy, '#84CC16', 12, 'spark');
+          this.bridge.playSound('unlock');
+        }
+      }
+    }
+
     // Pop animations on clip & editor ammo tiles
     for (const t of this.ammoClip) {
       if (t && t.popAnim > 0) {
@@ -1317,8 +1358,8 @@ export class GameCore {
       rotation: (Math.random() - 0.5) * 0.08,
       damage: template.damage + this.currentLevel.id,
       shieldValue: kind === 'pie_shield' ? Math.max(12, template.shieldValue) : template.shieldValue,
-      hp: kind === 'chained' ? (this.hasTalent('dismantler_2') ? 1 : 2) : 1,
-      maxHp: kind === 'chained' ? (this.hasTalent('dismantler_2') ? 1 : 2) : 1,
+      hp: kind === 'chained' ? (this.hasTalent('reflect_shield_1') ? 1 : 2) : 1,
+      maxHp: kind === 'chained' ? (this.hasTalent('reflect_shield_1') ? 1 : 2) : 1,
       glueProgress: 0,
       tapeRipped: kind !== 'glue',
       mutated: false,
@@ -1361,7 +1402,8 @@ export class GameCore {
 
     // Active Reflective Counter-Shield: bounce enemy oppression word back at Boss!
     if (this.reflectShieldTimer > 0) {
-      const counterDmg = Math.round(tile.damage * 1.5);
+      const reflectMul = this.getReflectDamageMultiplier();
+      const counterDmg = Math.round(tile.damage * reflectMul);
       const startX = tile.x + tile.w * 0.5;
       const startY = tile.y + tile.h * 0.5;
       const targetX = this.layout.bossZoneRect.x + this.layout.bossZoneRect.w * 0.5;
@@ -1376,7 +1418,7 @@ export class GameCore {
         targetX,
         targetY,
         progress: 0,
-        color: '#EF4444',
+        color: '#22D3EE',
         isUltimate: false,
         isCrit: true,
         critTier: 'crit',
@@ -1386,16 +1428,23 @@ export class GameCore {
         radius: 18,
       });
 
+      if (this.hasTalent('reflect_shield_3')) {
+        this.bossConfuseTimer = Math.max(this.bossConfuseTimer, 1.5);
+        this.damageBoss(Math.round(tile.damage * 0.8), true, true);
+        this.spawnCallout(targetX, targetY, '⚡ 完美弹反反噬！Boss眩晕 1.5s', '真实反伤', '#22D3EE');
+        this.emitParticles(targetX, targetY, '#22D3EE', 16, 'ring');
+      }
+
       this.backlashFlashTimer = 0.45;
-      this.backlashFlashColor = '#EF4444';
+      this.backlashFlashColor = '#22D3EE';
       this.backlashLabel = `🛡️ 反弹盾弹回【${tile.originalText}】`;
       this.cameraShake = 6;
       this.bridge.playSound('shield_block');
       this.bridge.playSound('mutate');
-      this.emitParticles(startX, startY, '#EF4444', 14, 'ring');
+      this.emitParticles(startX, startY, '#22D3EE', 14, 'ring');
       this.dispatchRenderCommand({
         type: SemanticRenderCommandType.REFLECT_BOUNCE,
-        color: '#EF4444',
+        color: '#22D3EE',
         label: `↩️ 弹回【${tile.originalText}】`,
         durationSec: 0.65,
         intensity: 1.15,
@@ -1403,9 +1452,9 @@ export class GameCore {
         x: startX,
         y: this.layout.arenaRect.y + this.layout.arenaRect.h - 14,
       });
-      this.spawnCallout(startX, startY - 10, `🛡️ 反弹回敬！-${counterDmg}`, tile.originalText, '#EF4444', {
+      this.spawnCallout(startX, startY - 10, `🛡️ 反弹回敬！-${counterDmg}`, tile.originalText, '#22D3EE', {
         critTier: 'crit',
-        badgeText: '↩️ 甩锅反弹!',
+        badgeText: reflectMul >= 2 ? '↩️ 双倍反弹!' : '↩️ 甩锅反弹!',
         vy: -78,
         gravity: 110,
         rotation: -0.06,
@@ -1540,7 +1589,7 @@ export class GameCore {
     const rewards = tile.rewardAmmo;
     let granted = false;
     for (let i = 0; i < rewards.length; i++) {
-      if (i === 0 || this.hasTalent('dismantler_1') || Math.random() < 0.55) {
+      if (i === 0 || this.hasTalent('crit_bomb_1') || Math.random() < 0.55) {
         if (this.addAmmoToClip(rewards[i])) {
           granted = true;
         }
@@ -1869,7 +1918,7 @@ export class GameCore {
 
       const result = this.processSpellcast(equipped);
 
-      if (result.definition.category !== 'fallback' && this.hasTalent('madman_2') && Math.random() < 0.45) {
+      if (result.definition.category !== 'fallback' && this.hasTalent('crit_bomb_2') && Math.random() < 0.45) {
         const puncts = ['！', '？', '。', '！！！'];
         this.addAmmoToClip(puncts[Math.floor(Math.random() * puncts.length)]);
       }
@@ -1950,10 +1999,31 @@ export class GameCore {
       // 匹配成功（单公式 / 多公式套娃 / 自由句式构筑）：叠加伤害、解锁全部触发图鉴并派发多重视觉反馈
       const hadWeakness = this.bossTypingDoubtTimer > 0 || this.bossBlameAllyTimer > 0;
       const weaknessMul = hadWeakness ? 1.25 : 1.0;
-      const settledDamage = Math.round((result.totalDamage + result.reflectDamage) * weaknessMul);
-      const def = result.definition;
-      this.comboCount += 1;
+
+      // 1. 纯正摸鱼流专精：slacker_3 摸鱼系语义伤害 +35%
+      const isSlackerTone = validBlocks.some((b) => b.semanticTone === 'slacker') ||
+        result.matchedFormulas.some((mf) => mf.id === 'std_paid_poop' || mf.id === 'std_delay_tomorrow');
+      const slackerMul = (this.hasTalent('slacker_3') && isSlackerTone) ? 1.35 : 1.0;
+
+      // 2. 暴击核爆流专精：crit_bomb_2 (连击翻倍积累) & crit_bomb_3 (赛博核爆暴击 +60%伤害)
+      const comboInc = this.hasTalent('crit_bomb_2') ? 2 : 1;
+      this.comboCount += comboInc;
       this.maxCombo = Math.max(this.maxCombo, this.comboCount);
+
+      const isUlt = result.matchedFormulas.some((f) => f.category === 'ultimate');
+      const isMulti = result.matchedFormulas.length >= 2;
+      const critRoll = Math.random() < (0.22 + this.getCritChanceBonus());
+      const isCritHit = isUlt || isMulti || hadWeakness || result.comboMultiplier >= 1.7 || result.pierceShield || this.comboCount >= 3 || critRoll;
+      const critMul = (isCritHit || isUlt) && this.hasTalent('crit_bomb_3') ? this.getCritDamageMultiplier() : 1.0;
+
+      const settledDamage = Math.round((result.totalDamage + result.reflectDamage) * weaknessMul * slackerMul * critMul);
+      const def = result.definition;
+
+      if (critMul > 1.0) {
+        this.cameraShake = Math.max(this.cameraShake, 14);
+        this.emitParticles(targetX, targetY, '#EC4899', 24, 'ring');
+        this.emitParticles(targetX, targetY, '#FBBF24', 20, 'spark');
+      }
 
       if (result.matchedFormulas.length > 0) {
         let profileUpdated = false;
@@ -2023,15 +2093,6 @@ export class GameCore {
         }
       }
 
-      const isUlt = result.matchedFormulas.some((f) => f.category === 'ultimate');
-      const isMulti = result.matchedFormulas.length >= 2;
-      const isCritHit =
-        isUlt ||
-        isMulti ||
-        hadWeakness ||
-        result.comboMultiplier >= 1.7 ||
-        result.pierceShield ||
-        this.comboCount >= 3;
       const critTier: Projectile['critTier'] = isUlt
         ? 'ultimate'
         : isCritHit
@@ -2083,13 +2144,14 @@ export class GameCore {
       this.playerShieldTimer = Math.max(this.playerShieldTimer, result.shieldSec);
     }
     if (result.reflectShieldSec > 0) {
-      this.reflectShieldTimer = Math.max(this.reflectShieldTimer, result.reflectShieldSec);
+      const dur = result.reflectShieldSec + this.getReflectDurationBonus();
+      this.reflectShieldTimer = Math.max(this.reflectShieldTimer, dur);
       this.spawnCallout(
         this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5,
         this.layout.arenaRect.y + this.layout.arenaRect.h - 36,
-        `🛡️ 反弹盾展开 ${result.reflectShieldSec.toFixed(0)}s！`,
+        `🛡️ 反弹盾展开 ${dur.toFixed(0)}s！`,
         '触碰红词自动反弹 Boss',
-        '#EF4444'
+        '#22D3EE'
       );
     }
     if (result.healAmount > 0) {
@@ -2706,7 +2768,7 @@ export class GameCore {
       this.sharePreviewTimer = 2.5;
       return;
     }
-    const ok = this.bridge.downloadSnapshot(dataUrl, `职场言灵诊断书_第${this.currentLevel.id}关.png`);
+    const ok = this.bridge.downloadSnapshot(dataUrl, `字面意思诊断书_第${this.currentLevel.id}关.png`);
     this.bridge.playSound('unlock');
     this.sharePreviewToast = ok ? '✅ 已生成诊断分享卡片并保存图片！' : '✅ 诊断卡片已就绪，可长按或截图分享！';
     this.sharePreviewTimer = 3.0;
