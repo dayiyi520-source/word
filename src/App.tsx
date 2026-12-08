@@ -20,6 +20,7 @@ export default function App() {
         saveData: (key, value) => adapter.saveData(key, value),
         loadData: (key, fallback) => adapter.loadData(key, fallback),
         playSound: (name) => adapter.playSound(name),
+        setBgm: (track, muffled) => adapter.setBgm(track, muffled),
         setMuted: (muted) => adapter.setMuted(muted),
         isMuted: () => adapter.isMuted(),
         vibrate: (level) => adapter.vibrate(level),
@@ -38,6 +39,7 @@ export default function App() {
     const offResize = adapter.onResize((info) => core.resize(info.width, info.height));
     const offKeyDown = adapter.onKeyDown((key) => core.handleKeyDown(key));
     const offBlur = adapter.onBlur(() => core.onWindowBlur());
+    const offWheel = adapter.onWheel((deltaY) => core.handleWheel(deltaY));
 
     resources
       .preloadAll((progress) => core.setLoadingProgress(progress))

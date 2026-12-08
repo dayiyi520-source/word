@@ -8,6 +8,7 @@ export type GameState =
   | 'SLACKER_EVENT'
   | 'WAVE_TRANSITION'
   | 'BOSS_PHASE_SHIFT'
+  | 'BOSS_BLOWOUT'
   | 'HITSTOP_OR_OVERDRIVE'
   | 'PAUSED'
   | 'SETTLEMENT';
@@ -65,6 +66,7 @@ export interface EnemyTile {
   tapeRipped: boolean;
   mutated: boolean;
   revealed: boolean;
+  isShieldSource?: boolean;
   rewardAmmo: string[];
   hitFlash: number;
   attackTimer: number;
@@ -173,12 +175,23 @@ export type SemanticVisualFx =
   | 'madness_overdrive'
   | 'backlash_burst';
 
+export type WordOrderType =
+  | 'canonical'
+  | 'inverted'
+  | 'madness_repeat'
+  | 'slacker_heal'
+  | 'particle_shield'
+  | 'repeat_confuse'
+  | 'partial'
+  | 'clutter';
+
 export interface FormulaMatchResult {
   definition: FormulaDefinition;
   matchedFormulas: FormulaDefinition[];
   matchedRulesCount: number;
   matchedWords: string[];
   syntaxTags: SyntaxBadge[];
+  wordOrderType?: WordOrderType;
   comboMultiplier: number;
   sentenceTitle: string;
   isFreeSyntax: boolean;
@@ -188,6 +201,7 @@ export interface FormulaMatchResult {
   pierceShield: boolean;
   trueDamage: boolean;
   clearScreen: boolean;
+  bounceFallingWords?: boolean;
   confuseSec: number;
   slowSec: number;
   shieldSec: number;
@@ -279,6 +293,7 @@ export interface LayoutMetrics {
   canvasH: number;
   stage: Rect;
   scale: number;
+  safeTop: number;
   isWideDesktop: boolean;
   topHudRect: Rect;
   bossZoneRect: Rect;

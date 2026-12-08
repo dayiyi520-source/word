@@ -11,17 +11,17 @@ export interface EnemyWordTemplate {
 
 export const ENEMY_WORD_POOL: EnemyWordTemplate[] = [
   // High-risk time pressure (Shreddable!)
-  { text: '顺便', kind: 'high_risk', damage: 14, shieldValue: 0, rewardAmmo: ['收到', '不改'] },
-  { text: '五分钟', kind: 'high_risk', damage: 16, shieldValue: 0, rewardAmmo: ['明天', '再说'] },
+  { text: '顺便', kind: 'high_risk', damage: 14, shieldValue: 0, rewardAmmo: ['不改', '。'] },
+  { text: '五分钟', kind: 'high_risk', damage: 16, shieldValue: 0, rewardAmmo: ['再说', '？'] },
   { text: '务必', kind: 'high_risk', damage: 18, shieldValue: 0, rewardAmmo: ['已读', '？'] },
-  { text: '今晚', kind: 'high_risk', damage: 18, shieldValue: 0, rewardAmmo: ['下班', '吧'] },
+  { text: '今晚', kind: 'high_risk', damage: 18, shieldValue: 0, rewardAmmo: ['下班', '。'] },
   { text: '马上', kind: 'high_risk', damage: 15, shieldValue: 0, rewardAmmo: ['乱回', '！'] },
   { text: '加急', kind: 'high_risk', damage: 17, shieldValue: 0, mutatedText: '加薪', rewardAmmo: ['拉屎', '中'] },
   { text: '通宵', kind: 'high_risk', damage: 22, shieldValue: 0, rewardAmmo: ['离职', '！！！'] },
-  { text: '凌晨', kind: 'high_risk', damage: 20, shieldValue: 0, rewardAmmo: ['发疯', '咖啡'] },
+  { text: '凌晨', kind: 'high_risk', damage: 20, shieldValue: 0, rewardAmmo: ['发疯', '！！！'] },
 
   // Pie-shield & Jargon (Mutable!)
-  { text: '大饼', kind: 'pie_shield', mutatedText: '大屎', damage: 14, shieldValue: 18, rewardAmmo: ['打嗝', '大饼'] },
+  { text: '大饼', kind: 'pie_shield', mutatedText: '大屎', damage: 14, shieldValue: 18, rewardAmmo: ['大屎', '好饱'] },
   { text: '画大饼', kind: 'pie_shield', mutatedText: '画大霉', damage: 16, shieldValue: 22, rewardAmmo: ['好饱', '！'] },
   { text: '福报', kind: 'pie_shield', mutatedText: '祸报', damage: 15, shieldValue: 18, rewardAmmo: ['带薪', '中'] },
   { text: '赋能', kind: 'pie_shield', mutatedText: '负能', damage: 13, shieldValue: 16, rewardAmmo: ['赋能', '。'] },
@@ -79,7 +79,7 @@ export const AMMO_SPECS: Record<string, AmmoSpec> = {
   明天: { text: '明天', role: 'word', grammarRole: 'subject', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
   再说: { text: '再说', role: 'word', grammarRole: 'verb', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
   吧: { text: '吧', role: 'word', grammarRole: 'particle', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
-  甩锅: { text: '甩锅', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  甩锅: { text: '甩锅', role: 'word', grammarRole: 'subject', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
   归你: { text: '归你', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
   离职: { text: '离职', role: 'word', grammarRole: 'verb', semanticTone: 'madness', baseDamage: 14, punctBonus: 0 },
   发疯: { text: '发疯', role: 'word', grammarRole: 'verb', semanticTone: 'madness', baseDamage: 14, punctBonus: 0 },
@@ -91,7 +91,7 @@ export const AMMO_SPECS: Record<string, AmmoSpec> = {
   '！': { text: '！', role: 'punct', grammarRole: 'punct', semanticTone: 'jargon', baseDamage: 10, punctBonus: 15 },
   '！！！': { text: '！！！', role: 'punct', grammarRole: 'punct', semanticTone: 'madness', baseDamage: 10, punctBonus: 35 },
 
-  // Extra rebellious / easter egg ammo
+  // Extra rebellious & mutated ammo (accurate subject/verb/particle tags)
   摸鱼: { text: '摸鱼', role: 'word', grammarRole: 'verb', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
   摆烂: { text: '摆烂', role: 'word', grammarRole: 'verb', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
   下班: { text: '下班', role: 'word', grammarRole: 'subject', semanticTone: 'slacker', baseDamage: 10, punctBonus: 0 },
@@ -106,6 +106,18 @@ export const AMMO_SPECS: Record<string, AmmoSpec> = {
   赋能: { text: '赋能', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
   抓手: { text: '抓手', role: 'word', grammarRole: 'verb', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
   大饼: { text: '大饼', role: 'word', grammarRole: 'subject', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  大屎: { text: '大屎', role: 'word', grammarRole: 'subject', semanticTone: 'pierce', baseDamage: 12, punctBonus: 0 },
+  画大霉: { text: '画大霉', role: 'word', grammarRole: 'verb', semanticTone: 'pierce', baseDamage: 12, punctBonus: 0 },
+  祸报: { text: '祸报', role: 'word', grammarRole: 'subject', semanticTone: 'pierce', baseDamage: 12, punctBonus: 0 },
+  负能: { text: '负能', role: 'word', grammarRole: 'subject', semanticTone: 'jargon', baseDamage: 11, punctBonus: 0 },
+  剁手: { text: '剁手', role: 'word', grammarRole: 'verb', semanticTone: 'madness', baseDamage: 12, punctBonus: 0 },
+  躺平: { text: '躺平', role: 'word', grammarRole: 'verb', semanticTone: 'slacker', baseDamage: 11, punctBonus: 0 },
+  加薪: { text: '加薪', role: 'word', grammarRole: 'subject', semanticTone: 'slacker', baseDamage: 12, punctBonus: 0 },
+  翻盘: { text: '翻盘', role: 'word', grammarRole: 'verb', semanticTone: 'pierce', baseDamage: 12, punctBonus: 0 },
+  顺便个屁: { text: '顺便个屁', role: 'word', grammarRole: 'verb', semanticTone: 'madness', baseDamage: 12, punctBonus: 0 },
+  未必: { text: '未必', role: 'word', grammarRole: 'particle', semanticTone: 'jargon', baseDamage: 10, punctBonus: 0 },
+  明早: { text: '明早', role: 'word', grammarRole: 'subject', semanticTone: 'slacker', baseDamage: 11, punctBonus: 0 },
+  接锅吧您: { text: '接锅吧您', role: 'word', grammarRole: 'verb', semanticTone: 'pierce', baseDamage: 13, punctBonus: 0 },
 };
 
 export function getAmmoSpec(text: string): AmmoSpec {
@@ -142,12 +154,12 @@ export const FALLBACK_BASIC_AMMO: string[] = [
 ];
 
 export const STAGE_AMMO_DECK: Record<number, string[]> = {
-  1: ['收到', '不改', '。', '明天', '再说', '吧', '已读', '乱回', '？', '摸鱼'],
-  2: ['带薪', '拉屎', '中', '打嗝', '好饱', '收到', '不改', '。', '已读', '乱回', '？', '！'],
-  3: ['甩锅', '归你', '！', '离职', '发疯', '不干了', '！！！', '明天', '再说', '吧', '工牌', '起飞'],
-  4: ['收到', '不改', '。', '带薪', '拉屎', '中', '已读', '乱回', '？', '离职', '！！！', '摸鱼', '摆烂'],
-  5: ['已读', '乱回', '？', '甩锅', '归你', '！', '离职', '发疯', '！！！', '咖啡', '念经', '赋能'],
-  6: ['已读', '乱回', '？', '带薪', '拉屎', '中', '收到', '不改', '。', '明天', '再说', '吧', '甩锅', '归你', '！', '离职', '发疯', '不干了', '！！！', '打嗝', '工牌', '起飞'],
+  1: ['顺便', '大饼', '五分钟'],
+  2: ['画大饼', '福报', '大饼', '赋能', '抓手', '顺便', '五分钟', '加急'],
+  3: ['五分钟', '务必', '马上', '全责', '顺便', '今晚', '大饼', '闭环'],
+  4: ['对齐', '闭环', '狼性', '顺便', '五分钟', '马上', '大饼', '福报'],
+  5: ['通宵', '凌晨', '务必', '马上', '全责', 'OKR', '画大饼', '周报'],
+  6: ['甩锅', '大饼', '通宵', '凌晨', '务必', '马上', '全责', '对齐', '闭环', 'OKR', '@所有人'],
 };
 
 export const FALLBACK_QUIPS: string[] = [

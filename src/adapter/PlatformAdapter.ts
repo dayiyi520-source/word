@@ -1,4 +1,4 @@
-import { AudioSynth, SoundName } from '../engine/AudioSynth';
+import { AudioSynth, BgmTrack, SoundName } from '../engine/AudioSynth';
 
 export interface TouchPoint {
   id: number;
@@ -27,6 +27,7 @@ export interface PlatformImage {
 export type TouchHandler = (point: TouchPoint) => void;
 export type ResizeHandler = (info: CanvasInfo) => void;
 export type KeyHandler = (key: string) => void;
+export type WheelHandler = (deltaY: number) => void;
 
 /**
  * 平台隔离适配器（Web / 微信小游戏双端对齐接口）
@@ -47,6 +48,7 @@ export class PlatformAdapter {
   private resizeListeners: ResizeHandler[] = [];
   private keyDownListeners: KeyHandler[] = [];
   private blurListeners: (() => void)[] = [];
+  private wheelListeners: WheelHandler[] = [];
 
   private activePointerId: number | null = null;
   private cleanupFns: (() => void)[] = [];
@@ -115,6 +117,13 @@ export class PlatformAdapter {
     };
   }
 
+  public onWheel(handler: WheelHandler): () => void {
+    this.wheelListeners.push(handler);
+    return () => {
+      this.wheelListeners = this.wheelListeners.filter((h) => h !== handler);
+    };
+  }
+
   public saveData(key: string, value: unknown): void {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
@@ -140,6 +149,10 @@ export class PlatformAdapter {
 
   public playSound(name: SoundName): void {
     this.audio.play(name);
+  }
+
+  public setBgm(track: BgmTrack, muffled = false): void {
+    this.audio.setBgm(track, muffled);
   }
 
   public setMuted(muted: boolean): void {
@@ -216,6 +229,7 @@ export class PlatformAdapter {
   }
 
   public destroy(): void {
+    this.audio.destroy();
     for (const fn of this.cleanupFns) {
       fn();
     }
@@ -226,6 +240,7 @@ export class PlatformAdapter {
     this.resizeListeners = [];
     this.keyDownListeners = [];
     this.blurListeners = [];
+    this.wheelListeners = [];
   }
 
   private updateCanvasSize(): void {
@@ -317,6 +332,13 @@ export class PlatformAdapter {
       }
     };
 
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      for (const listener of this.wheelListeners) {
+        listener(e.deltaY);
+      }
+    };
+
     window.addEventListener('resize', onResize);
     window.addEventListener('blur', onBlur);
     window.addEventListener('keydown', onKeyDown);
@@ -324,6 +346,7 @@ export class PlatformAdapter {
     this.canvas.addEventListener('pointermove', onPointerMove);
     this.canvas.addEventListener('pointerup', onPointerUpOrCancel);
     this.canvas.addEventListener('pointercancel', onPointerUpOrCancel);
+    this.canvas.addEventListener('wheel', onWheel, { passive: false });
 
     this.cleanupFns.push(() => {
       window.removeEventListener('resize', onResize);
@@ -333,6 +356,7 @@ export class PlatformAdapter {
       this.canvas.removeEventListener('pointermove', onPointerMove);
       this.canvas.removeEventListener('pointerup', onPointerUpOrCancel);
       this.canvas.removeEventListener('pointercancel', onPointerUpOrCancel);
+      this.canvas.removeEventListener('wheel', onWheel);
     });
   }
 }
