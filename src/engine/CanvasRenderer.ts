@@ -232,6 +232,10 @@ export class CanvasRenderer {
       this.drawToast(ctx, stage, core.unlockToast, PALETTE.stickyYellow, scale, 0.13);
     }
 
+    if (core.sharePreviewTimer > 0 && core.sharePreviewToast) {
+      this.drawToast(ctx, stage, core.sharePreviewToast, PALETTE.mint, scale, 0.5);
+    }
+
     // Tactile click ripple overlay
     if (core.buttonRipple) {
       const rp = core.buttonRipple;
@@ -509,11 +513,10 @@ export class CanvasRenderer {
     ctx.font = `800 ${Math.round(12 * scale)}px ${FONT_STACK}`;
     ctx.fillText('撕碎画饼 · 篡改大屎 · 拼词怼翻老板', cx, titleY + Math.round(66 * scale));
 
-    // Bottom Menu Card Cluster
     const btnW = stage.w - pad * 2;
-    const primaryH = Math.round(56 * scale);
-    const secondaryH = Math.round(48 * scale);
-    const bottomAnchor = stage.y + stage.h - pad - Math.round(14 * scale);
+    const primaryH = Math.round(48 * scale);
+    const secondaryH = Math.round(44 * scale);
+    const bottomAnchor = stage.y + stage.h - pad - Math.round(10 * scale);
 
     const secondaryW = Math.round((btnW - Math.round(12 * scale)) * 0.5);
     const codexRect: Rect = {
@@ -531,7 +534,14 @@ export class CanvasRenderer {
 
     const startRect: Rect = {
       x: stage.x + pad,
-      y: codexRect.y - primaryH - Math.round(14 * scale),
+      y: codexRect.y - primaryH - Math.round(10 * scale),
+      w: btnW,
+      h: primaryH,
+    };
+
+    const endlessRect: Rect = {
+      x: stage.x + pad,
+      y: startRect.y - primaryH - Math.round(10 * scale),
       w: btnW,
       h: primaryH,
     };
@@ -539,13 +549,26 @@ export class CanvasRenderer {
     this.drawButton(
       ctx,
       core,
+      'lobby_endless',
+      endlessRect,
+      `∞ 无尽加班模式 (最高: ${core.profile.endlessBestScore ?? 0}分)`,
+      '#8B5CF6',
+      '#FFFFFF',
+      PALETTE.ink,
+      scale * 1.05,
+      () => core.startEndlessMode()
+    );
+
+    this.drawButton(
+      ctx,
+      core,
       'lobby_start',
       startRect,
-      '▶ 打卡上班（选择副本）',
+      '▶ 打卡上班（12关副本选择）',
       PALETTE.coral,
       '#FFFFFF',
       PALETTE.ink,
-      scale * 1.12,
+      scale * 1.05,
       () => core.goToStageSelect()
     );
 
@@ -964,30 +987,49 @@ export class CanvasRenderer {
       });
 
       const cx = stage.x + stage.w * 0.5;
-      const cy = stage.y + stage.h * 0.48;
+      const cy = stage.y + stage.h * 0.46;
       const pulse = 1 + Math.sin(timer * 14) * 0.05;
 
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(pulse, pulse);
       const boxW = stage.w - pad * 3;
-      const boxH = Math.round(196 * scale);
+      const boxH = Math.round(230 * scale);
       this.drawComicCard(ctx, -boxW * 0.5, -boxH * 0.5, boxW, boxH, 14, PALETTE.stickyYellow, PALETTE.ink, 3);
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = PALETTE.coral;
       ctx.font = `900 ${Math.round(24 * scale)}px ${FONT_STACK}`;
-      ctx.fillText(`⚡ ${formula.name}！`, 0, -Math.round(50 * scale));
+      ctx.fillText(`⚡ ${formula.name}！`, 0, -Math.round(68 * scale));
 
       ctx.fillStyle = PALETTE.ink;
       ctx.font = `900 ${Math.round(15 * scale)}px ${FONT_STACK}`;
-      ctx.fillText(formula.recipeText, 0, -Math.round(14 * scale));
+      ctx.fillText(formula.recipeText, 0, -Math.round(32 * scale));
 
       ctx.fillStyle = PALETTE.textPrimary;
       ctx.font = `700 ${Math.round(13 * scale)}px ${FONT_STACK}`;
-      this.drawWrappedText(ctx, formula.replayQuip, 0, Math.round(24 * scale), boxW - 36, Math.round(18 * scale), 'center');
+      this.drawWrappedText(ctx, formula.replayQuip, 0, Math.round(4 * scale), boxW - 36, Math.round(18 * scale), 'center');
       ctx.restore();
+
+      const shareBtnRect: Rect = {
+        x: cx - Math.round(120 * scale),
+        y: cy + Math.round(62 * scale),
+        w: Math.round(240 * scale),
+        h: Math.round(42 * scale),
+      };
+      this.drawButton(
+        ctx,
+        core,
+        'codex_share_card',
+        shareBtnRect,
+        '📤 生成金句分享卡片',
+        PALETTE.coral,
+        '#FFFFFF',
+        PALETTE.ink,
+        scale,
+        () => core.exportCodexShareCard(formula)
+      );
     }
   }
 
@@ -2246,21 +2288,36 @@ export class CanvasRenderer {
   private renderTopHud(ctx: CanvasRenderingContext2D, core: GameCore, r: Rect, scale: number): void {
     this.drawComicCard(ctx, r.x, r.y, r.w, r.h, 9, PALETTE.bgPanel, PALETTE.ink, 2);
 
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = PALETTE.coral;
-    ctx.font = `900 ${this.fs(14, scale, 13)}px ${FONT_STACK}`;
-    ctx.fillText(`第${core.currentLevel.id}关`, r.x + 12, r.y + r.h * 0.5);
+    if (core.isEndlessMode) {
+      ctx.fillStyle = PALETTE.grape;
+      ctx.font = `900 ${this.fs(12, scale, 11)}px ${FONT_STACK}`;
+      ctx.fillText(`∞ 加班 ${core.endlessSpeedMul.toFixed(1)}x`, r.x + 10, r.y + r.h * 0.5);
 
-    ctx.fillStyle = core.matchTimeLeft <= 12 ? PALETTE.crimson : PALETTE.ink;
-    ctx.font = `900 ${this.fs(15, scale, 14)}px ${MONO_STACK}`;
-    ctx.textAlign = 'center';
-    ctx.fillText(`⏱ ${Math.ceil(core.matchTimeLeft)}s`, r.x + r.w * 0.44, r.y + r.h * 0.5);
-
-    if (core.comboCount >= 2) {
-      ctx.fillStyle = PALETTE.sky;
+      ctx.fillStyle = PALETTE.ink;
       ctx.font = `900 ${this.fs(13, scale, 12)}px ${MONO_STACK}`;
-      ctx.fillText(`${core.comboCount}连击`, r.x + r.w * 0.64, r.y + r.h * 0.5);
+      ctx.textAlign = 'center';
+      ctx.fillText(`⏱ ${Math.floor(core.endlessElapsedSec)}s | 🏆 ${core.endlessScore}`, r.x + r.w * 0.44, r.y + r.h * 0.5);
+
+      if (core.comboCount >= 2) {
+        ctx.fillStyle = PALETTE.sky;
+        ctx.font = `900 ${this.fs(12, scale, 11)}px ${MONO_STACK}`;
+        ctx.fillText(`${core.comboCount}连击`, r.x + r.w * 0.65, r.y + r.h * 0.5);
+      }
+    } else {
+      ctx.fillStyle = PALETTE.coral;
+      ctx.font = `900 ${this.fs(14, scale, 13)}px ${FONT_STACK}`;
+      ctx.fillText(`第${core.currentLevel.id}关`, r.x + 12, r.y + r.h * 0.5);
+
+      ctx.fillStyle = core.matchTimeLeft <= 12 ? PALETTE.crimson : PALETTE.ink;
+      ctx.font = `900 ${this.fs(15, scale, 14)}px ${MONO_STACK}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(`⏱ ${Math.ceil(core.matchTimeLeft)}s`, r.x + r.w * 0.44, r.y + r.h * 0.5);
+
+      if (core.comboCount >= 2) {
+        ctx.fillStyle = PALETTE.sky;
+        ctx.font = `900 ${this.fs(13, scale, 12)}px ${MONO_STACK}`;
+        ctx.fillText(`${core.comboCount}连击`, r.x + r.w * 0.64, r.y + r.h * 0.5);
+      }
     }
 
     const btnSize = Math.round(r.h - 6);

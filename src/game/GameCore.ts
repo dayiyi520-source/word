@@ -144,7 +144,8 @@ const SAVE_KEY = 'workplace_yanling_save_v1';
 
 const DEFAULT_PROFILE: SaveProfile = {
   shards: 30,
-  unlockedStage: 1,
+  unlockedStage: 12,
+  endlessBestScore: 0,
   stageStars: {},
   talents: {},
   unlockedCodex: [],
@@ -184,6 +185,12 @@ export class GameCore {
   public unlockToastTimer = 0;
 
   // Active Match State
+  public isEndlessMode = false;
+  public endlessElapsedSec = 0;
+  public endlessScore = 0;
+  public endlessSpeedMul = 1.0;
+  public endlessSlackerTimer = 32;
+
   public currentLevel: LevelConfig = LEVELS[0];
   public stage1Step: 0 | 1 | 2 | 3 = 0;
   public stageMechanicTutorial: 'none' | 'stage4_mirror' | 'stage5_encrypted' | 'stage6_glue' = 'none';
@@ -309,6 +316,7 @@ export class GameCore {
     return {
       ...DEFAULT_PROFILE,
       ...saved,
+      unlockedStage: Math.max(saved.unlockedStage ?? 1, 12),
       stageStars: saved.stageStars ?? {},
       talents: saved.talents ?? {},
       unlockedCodex: saved.unlockedCodex ?? [],
@@ -530,6 +538,19 @@ export class GameCore {
     };
   }
 
+  public exportCodexShareCard(formula: FormulaDefinition): void {
+    this.bridge.playSound('mutate');
+    const dataUrl = this.bridge.exportSnapshot(this.layout.stage);
+    if (!dataUrl) {
+      this.sharePreviewToast = '卡片生成受限，请直接截图保存金句图鉴';
+      this.sharePreviewTimer = 2.5;
+      return;
+    }
+    const ok = this.bridge.downloadSnapshot(dataUrl, `字面意思金句图鉴_${formula.name}.png`);
+    this.sharePreviewToast = ok ? `✅ 已生成【${formula.name}】金句分享卡片！` : '✅ 金句卡片已就绪，可截图分享！';
+    this.sharePreviewTimer = 3.0;
+  }
+
   public canUnlockTalent(nodeId: string): boolean {
     const node = TALENT_NODES.find((t) => t.id === nodeId);
     if (!node) return false;
@@ -572,6 +593,101 @@ export class GameCore {
     this.profile.talents = {};
     this.saveProfile();
     this.bridge.playSound('mutate');
+  }
+
+  public startEndlessMode(): void {
+    this.isEndlessMode = true;
+    this.endlessElapsedSec = 0;
+    this.endlessScore = 0;
+    this.endlessSpeedMul = 1.0;
+    this.endlessSlackerTimer = 22;
+
+    const endlessLevel: LevelConfig = {
+      id: 999,
+      name: '无尽加班模式',
+      subtitle: '无限压迫与疯狂碎字',
+      bossName: '全勤考勤考官 · 无尽加班AI',
+      bossTitle: '“KPI 无上限，加班无极限！”',
+      bossImage: 'boss_pie',
+      durationSec: 99999,
+      spawnIntervalSec: 3.2,
+      shield: 160,
+      hp: 320,
+      mechanics: ['pie_shield', 'high_risk'],
+      tutorialHint: '🔥 无尽加班：开局节奏平缓，随时间推移加速狂暴！随机职场摸鱼事件破局！',
+      rewardShards: 100,
+    };
+
+    this.selectedStageId = 999;
+    this.currentLevel = endlessLevel;
+    this.phaseIndex = 0;
+
+    this.playerHp = this.playerMaxHp;
+    this.playerHpTrail = this.playerMaxHp;
+    this.playerShieldTimer = 0;
+    this.bossShield = 160;
+    this.bossMaxShield = 160;
+    this.bossShieldTrail = 160;
+    this.bossHp = 320;
+    this.bossMaxHp = 320;
+    this.bossHpTrail = 320;
+    this.bossBpBase = 90;
+    this.bossBpTarget = 550;
+
+    this.matchTimeLeft = 99999;
+    this.matchElapsed = 0;
+    this.spawnTimer = 2.0; // Comfortable 2-second grace period before first word spawns
+    this.volleyTimer = 999;
+    this.volleyWarningTimer = 0;
+    this.climaxTriggered = false;
+    this.hitstopTimer = 0;
+    this.overdriveTimer = 0;
+    this.cameraShake = 0;
+
+    this.enemyTiles = [];
+    this.ammoClip = [null, null, null, null, null, null];
+    this.projectiles = [];
+    this.particles = [];
+    this.callouts = [];
+    this.dragState = null;
+    this.pendingSendQueue = [];
+    this.renderCommandQueue = [];
+    this.dragSpringQueue = [];
+
+    this.activeSlackerEvent = null;
+    this.pendingSlackerEvents = [];
+    this.shredCount = 0;
+    this.mutateCount = 0;
+    this.formulaCount = 0;
+    this.eggCount = 0;
+    this.ultimateCount = 0;
+    this.comboCount = 0;
+    this.maxCombo = 0;
+    this.newlyUnlockedThisRun = [];
+    this.stage2ShieldSourceWord = '';
+    this.stage3ToneLock = null;
+    this.stage4OrderLock = null;
+    this.stage1Step = 0;
+    this.stageMechanicTutorial = 'none';
+
+    this.lastQuipBanner = '🔥 无尽加班：开局节奏平缓舒适，随时间推移加速！善用摸鱼事件破局！';
+    this.lastQuipTimer = 6.0;
+
+    this.initEditorSlots(8);
+    // Seed high-tactical starter hand
+    this.addAmmoToClip('已读', false);
+    this.addAmmoToClip('乱回', false);
+    this.addAmmoToClip('？', false);
+    this.addAmmoToClip('收到', false);
+    this.addAmmoToClip('不改', false);
+    this.addAmmoToClip('。', false);
+    this.recomputePreview(false);
+
+    this.waveBannerText = '🔥 无尽加班模式开启';
+    this.waveBannerSub = '开局节奏舒适 · 随时间推移加速狂暴！';
+    this.transitionTimer = 1.6;
+    this.state = 'WAVE_TRANSITION';
+    this.bridge.playSound('phase_shift');
   }
 
   public startStage(stageId: number): void {
@@ -1008,7 +1124,56 @@ export class GameCore {
     // Active combat simulation
     this.matchElapsed += dt;
     this.matchTimeLeft = Math.max(0, this.matchTimeLeft - dt);
-    if (this.currentLevel.id >= 4) {
+    if (this.isEndlessMode) {
+      this.endlessElapsedSec += dt;
+      this.endlessScore += Math.round(dt * 12 * this.endlessSpeedMul);
+      this.endlessSpeedMul = Math.min(2.5, 1.0 + (this.endlessElapsedSec / 45) * 0.4);
+
+      // Check milestones for overtime callout & sound!
+      const prevSec = this.endlessElapsedSec - dt;
+      if (prevSec < 30 && this.endlessElapsedSec >= 30) {
+        this.spawnCallout(
+          this.layout.stage.x + this.layout.stage.w * 0.5,
+          this.layout.arenaRect.y + 40,
+          '🔥 加班节奏提升 · 下午三点摸鱼抓包！',
+          '词块掉落加速 1.3x',
+          '#FBBF24'
+        );
+        this.cameraShake = Math.max(this.cameraShake, 6);
+        this.bridge.playSound('unlock');
+      } else if (prevSec < 60 && this.endlessElapsedSec >= 60) {
+        this.spawnCallout(
+          this.layout.stage.x + this.layout.stage.w * 0.5,
+          this.layout.arenaRect.y + 40,
+          '🔥 加班节奏提升 · 23:50 突发连环需求！',
+          '下落加速 1.6x · 机制升级',
+          '#EC4899'
+        );
+        this.cameraShake = Math.max(this.cameraShake, 8);
+        this.bridge.playSound('phase_shift');
+      } else if (prevSec < 120 && this.endlessElapsedSec >= 120) {
+        this.spawnCallout(
+          this.layout.stage.x + this.layout.stage.w * 0.5,
+          this.layout.arenaRect.y + 40,
+          '🔥 加班节奏提升 · 凌晨两点通宵修仙！',
+          '全员发疯 · 连击积分暴增',
+          '#EF4444'
+        );
+        this.cameraShake = Math.max(this.cameraShake, 12);
+        this.bridge.playSound('fire_ultimate');
+      }
+
+      this.endlessSlackerTimer -= dt;
+      if (
+        this.endlessSlackerTimer <= 0 &&
+        this.state === 'PLAYING' &&
+        !this.activeSlackerEvent &&
+        this.pendingSlackerEvents.length === 0
+      ) {
+        this.endlessSlackerTimer = 26 + Math.random() * 8;
+        this.triggerSlackerEventPopup();
+      }
+    } else if (this.currentLevel.id >= 4) {
       this.slackerEventTimer -= dt;
       if (this.slackerEventTimer <= 0 && this.state === 'PLAYING' && !this.activeSlackerEvent && this.pendingSlackerEvents.length === 0) {
         this.slackerEventTimer = 25;
@@ -1137,7 +1302,9 @@ export class GameCore {
       ? currentPhase.spawnIntervalSec
       : this.currentLevel.spawnIntervalSec;
 
-    if (
+    if (this.isEndlessMode) {
+      spawnInterval = Math.max(1.3, 3.2 - (this.endlessElapsedSec / 45) * 0.6);
+    } else if (
       this.currentLevel.climaxIntervalSec &&
       this.matchTimeLeft <= this.currentLevel.durationSec * 0.35
     ) {
@@ -1284,7 +1451,7 @@ export class GameCore {
         title: '☕ 偷喝老板冰美式',
         subtitle: '提神醒脑 · 爆发心率',
         icon: '☕',
-        description: '接下来 10 秒内，所有字块掉落与出招速度翻倍 (2x 速度)！',
+        description: '接下来 10 秒内爆发 2 倍狂暴伤害，且敌方词块掉落减速！',
         effectType: 'coffee_speed',
         color: '#FBBF24',
       },
@@ -1293,7 +1460,7 @@ export class GameCore {
         title: '🎧 戴上 ANC 降噪耳机',
         subtitle: '物理隔绝 · 赛博防护',
         icon: '🎧',
-        description: '免疫下一枚红词压迫伤害 1 次，并直接转化为强力【离职！！！】反骨弹药！',
+        description: '免疫压迫伤害 10 秒，并直接空投【离职】与【！！！】强力弹药！',
         effectType: 'noise_cancelling',
         color: '#22D3EE',
       },
@@ -1305,6 +1472,42 @@ export class GameCore {
         description: '用虚假会议打断敌方思维，全场敌方词块与 Boss 瞬间冻结 4 秒！',
         effectType: 'delay_meeting',
         color: '#A855F7',
+      },
+      {
+        id: 'toilet',
+        title: '🚽 躲进厕所带薪拉屎',
+        subtitle: '反锁结界 · 养生回血',
+        icon: '🚽',
+        description: '立即恢复 35 点忍耐度，并在工位构筑 6 秒免死抗压护盾！',
+        effectType: 'toilet_haven',
+        color: '#22C55E',
+      },
+      {
+        id: 'pass_the_buck',
+        title: '🦆 微信群疯狂装死',
+        subtitle: '已读装瞎 · 危机转化',
+        icon: '🦆',
+        description: '把场上所有下落红词全部转化为金色【大饼】，直接化解压迫！',
+        effectType: 'pass_the_buck',
+        color: '#F97316',
+      },
+      {
+        id: 'ai_copilot',
+        title: '🤖 偷开 AI 大模型代写',
+        subtitle: '赛博发疯 · 灵感爆发',
+        icon: '🤖',
+        description: '弹匣与编辑栏瞬间装填【已读】【乱回】【不改】【！！！】豪华组合！',
+        effectType: 'ai_copilot',
+        color: '#EC4899',
+      },
+      {
+        id: 'salary_day',
+        title: '💰 假装收到发薪短信',
+        subtitle: '精神焕发 · 连击暴增',
+        icon: '💰',
+        description: '立即获得 40 精神碎片，无尽积分 +2000，且连击数直接加 3！',
+        effectType: 'salary_day',
+        color: '#EAB308',
       },
     ];
 
@@ -1327,22 +1530,63 @@ export class GameCore {
 
     if (event.effectType === 'coffee_speed') {
       this.overdriveTimer = Math.max(this.overdriveTimer, 10.0);
-      this.spawnCallout(cx, cy, '☕ 冰美式入魂！(10s 2x狂暴)', '双倍输出', '#FBBF24');
+      this.bossSlowTimer = Math.max(this.bossSlowTimer, 5.0);
+      this.spawnCallout(cx, cy, '☕ 冰美式入魂！(10s 2x狂暴+敌方减速)', '双倍输出', '#FBBF24');
       this.emitParticles(cx, cy, '#FBBF24', 22, 'ring');
     } else if (event.effectType === 'noise_cancelling') {
-      this.playerShieldTimer = Math.max(this.playerShieldTimer, 12.0);
+      this.playerShieldTimer = Math.max(this.playerShieldTimer, 10.0);
       this.addAmmoToClip('离职', true);
       this.addAmmoToClip('！！！', true);
-      this.spawnCallout(cx, cy, '🎧 降噪耳机开启！免疫高危词+空投离职', '强力反骨', '#22D3EE');
+      this.spawnCallout(cx, cy, '🎧 降噪耳机开启！10s免死+空投离职', '强力反骨', '#22D3EE');
       this.emitParticles(cx, cy, '#22D3EE', 22, 'ring');
     } else if (event.effectType === 'delay_meeting') {
       this.bossConfuseTimer = Math.max(this.bossConfuseTimer, 4.0);
       for (const tile of this.enemyTiles) {
-        tile.vy = -12; // bounce upward slightly
+        tile.vy = -10; // bounce upward slightly
         this.emitParticles(tile.x + tile.w * 0.5, tile.y + tile.h * 0.5, '#A855F7', 6, 'spark');
       }
       this.spawnCallout(cx, cy, '📅 虚假会议拖延！全场冻结 4s', '打断出招', '#A855F7');
       this.emitParticles(cx, cy, '#A855F7', 22, 'ring');
+    } else if (event.effectType === 'toilet_haven') {
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 35);
+      this.playerHpTrail = this.playerHp;
+      this.playerShieldTimer = Math.max(this.playerShieldTimer, 6.0);
+      this.spawnCallout(cx, cy, '🚽 躲进厕所带薪回血！+35忍耐+6s护盾', '安全结界', '#22C55E');
+      this.emitParticles(cx, cy, '#22C55E', 25, 'ring');
+      this.bridge.playSound('shield_block');
+    } else if (event.effectType === 'pass_the_buck') {
+      for (const tile of this.enemyTiles) {
+        tile.kind = 'pie_shield';
+        tile.text = '大饼';
+        tile.originalText = '大饼';
+        tile.mutatedText = '大屎';
+        tile.isShieldSource = true;
+        tile.tapeRipped = true;
+        tile.revealed = true;
+        this.emitParticles(tile.x + tile.w * 0.5, tile.y + tile.h * 0.5, '#F97316', 8, 'spark');
+      }
+      this.spawnCallout(cx, cy, '🦆 群内装死！全场压迫词化为金色大饼！', '危机转化', '#F97316');
+      this.emitParticles(cx, cy, '#F97316', 25, 'ring');
+      this.bridge.playSound('mutate');
+    } else if (event.effectType === 'ai_copilot') {
+      this.addAmmoToClip('已读', true);
+      this.addAmmoToClip('乱回', true);
+      this.addAmmoToClip('不改', true);
+      this.addAmmoToClip('！！！', true);
+      this.spawnCallout(cx, cy, '🤖 AI 代写就绪！豪华高能词空投装填！', '一键发疯', '#EC4899');
+      this.emitParticles(cx, cy, '#EC4899', 25, 'ring');
+      this.bridge.playSound('fire_ultimate');
+    } else if (event.effectType === 'salary_day') {
+      this.profile.shards += 40;
+      this.saveProfile();
+      if (this.isEndlessMode) {
+        this.endlessScore += 2000;
+      }
+      this.comboCount += 3;
+      this.maxCombo = Math.max(this.maxCombo, this.comboCount);
+      this.spawnCallout(cx, cy, '💰 发薪短信！碎片+40 · 积分+2000 · 连击+3', '精神拉满', '#EAB308');
+      this.emitParticles(cx, cy, '#EAB308', 25, 'spark');
+      this.bridge.playSound('victory');
     }
   }
   private spawnEnemyWord(
@@ -1466,6 +1710,43 @@ export class GameCore {
           const allKinds: WordTileKind[] = ['pie_shield', 'glue', 'encrypted', 'chained', 'mirror', 'high_risk'];
           kind = allKinds[Math.floor(Math.random() * allKinds.length)];
         }
+      } else if (this.isEndlessMode) {
+        const hasShieldSourceOnBoard = this.enemyTiles.some((t) => t.isShieldSource);
+        if (this.bossShield > 0 && !hasShieldSourceOnBoard) {
+          kind = 'pie_shield';
+          isShieldSource = true;
+        } else if (this.endlessElapsedSec < 35) {
+          kind = roll < 0.6 ? 'high_risk' : 'pie_shield';
+        } else if (this.endlessElapsedSec < 75) {
+          if (roll < 0.35) kind = 'high_risk';
+          else if (roll < 0.6) kind = 'pie_shield';
+          else if (roll < 0.8) kind = 'mirror';
+          else kind = 'chained';
+        } else {
+          const allKinds: WordTileKind[] = ['high_risk', 'pie_shield', 'glue', 'encrypted', 'chained', 'mirror'];
+          kind = allKinds[Math.floor(Math.random() * allKinds.length)];
+        }
+        if (!forcedText) {
+          if (kind === 'pie_shield') {
+            const goldWords = ['大饼', '画大饼', '福报', '闭环', '赋能'];
+            ammoText = goldWords[Math.floor(Math.random() * goldWords.length)];
+          } else if (kind === 'glue') {
+            const glueWords = ['甩锅', '闭环', '颗粒度'];
+            ammoText = glueWords[Math.floor(Math.random() * glueWords.length)];
+          } else if (kind === 'encrypted') {
+            const encWords = ['通宵', '凌晨', 'OKR'];
+            ammoText = encWords[Math.floor(Math.random() * encWords.length)];
+          } else if (kind === 'chained') {
+            const chainWords = ['全责', '甩锅', '周报'];
+            ammoText = chainWords[Math.floor(Math.random() * chainWords.length)];
+          } else if (kind === 'mirror') {
+            const mirrorWords = ['对齐', '狼性', '复盘'];
+            ammoText = mirrorWords[Math.floor(Math.random() * mirrorWords.length)];
+          } else {
+            const redWords = ['顺便', '五分钟', '加急', '马上', '务必', '@所有人', '催'];
+            ammoText = redWords[Math.floor(Math.random() * redWords.length)];
+          }
+        }
       }
     }
 
@@ -1480,7 +1761,7 @@ export class GameCore {
     if (!forcedKind && (this.currentLevel.id === 6 || this.currentLevel.id === 12) && this.phaseIndex === 2 && poolItem.kind && !['mirror', 'glue', 'encrypted', 'chained'].includes(kind)) {
       kind = poolItem.kind;
     }
-    if (!forcedKind && this.currentLevel.id > 3 && !mechanics.includes(kind)) {
+    if (!forcedKind && !this.isEndlessMode && this.currentLevel.id > 3 && !mechanics.includes(kind)) {
       kind = mechanics[Math.floor(Math.random() * mechanics.length)] ?? 'high_risk';
     }
 
@@ -1504,6 +1785,22 @@ export class GameCore {
     const isEncrypted = kind === 'encrypted';
     const garbled = GARBLED_GLYPHS[Math.floor(Math.random() * GARBLED_GLYPHS.length)];
 
+    const effectiveStage = this.isEndlessMode
+      ? Math.min(12, 2 + Math.floor(this.endlessElapsedSec / 25))
+      : Math.min(12, this.currentLevel.id);
+
+    const calculatedVy = this.isEndlessMode
+      ? (16 + Math.min(36, (this.endlessElapsedSec / 20) * 4)) * scale
+      : (14 + effectiveStage * 2.2) * scale;
+
+    const calculatedDamage = this.isEndlessMode
+      ? template.damage + Math.min(20, Math.floor(this.endlessElapsedSec / 25) * 3)
+      : template.damage + effectiveStage;
+
+    const calculatedAttackTimer = this.isEndlessMode
+      ? Math.max(5.0, 9.5 - (this.endlessElapsedSec / 45) * 1.5)
+      : Math.max(6.5, 10.5 - effectiveStage * 0.55);
+
     const tile: EnemyTile = {
       id: this.nextEntityId++,
       text: isEncrypted ? garbled : template.text,
@@ -1515,9 +1812,9 @@ export class GameCore {
       w: tileW,
       h: tileH,
       vx: (Math.random() - 0.5) * 10,
-      vy: (14 + this.currentLevel.id * 2.2) * scale,
+      vy: calculatedVy,
       rotation: (Math.random() - 0.5) * 0.08,
-      damage: template.damage + this.currentLevel.id,
+      damage: calculatedDamage,
       shieldValue: kind === 'pie_shield' ? Math.max(12, template.shieldValue) : template.shieldValue,
       hp: kind === 'chained' ? (this.hasTalent('reflect_shield_1') ? 1 : 2) : 1,
       maxHp: kind === 'chained' ? (this.hasTalent('reflect_shield_1') ? 1 : 2) : 1,
@@ -1528,8 +1825,8 @@ export class GameCore {
       isShieldSource: kind === 'pie_shield' ? isShieldSource : false,
       rewardAmmo: template.rewardAmmo,
       hitFlash: 0,
-      attackTimer: Math.max(6.5, 10.5 - this.currentLevel.id * 0.55),
-      maxAttackTimer: Math.max(6.5, 10.5 - this.currentLevel.id * 0.55),
+      attackTimer: calculatedAttackTimer,
+      maxAttackTimer: calculatedAttackTimer,
       lane,
     };
 
@@ -3623,6 +3920,20 @@ export class GameCore {
     }
 
     if (this.bossHp <= 0) {
+      if (this.isEndlessMode) {
+        this.bossHp = this.bossMaxHp;
+        this.bossShield = this.bossMaxShield;
+        this.endlessScore += 3500;
+        this.spawnCallout(
+          this.layout.bossZoneRect.x + this.layout.bossZoneRect.w * 0.5,
+          this.layout.bossZoneRect.y + 40,
+          '🔥 无尽加班狂热加剧！',
+          '积分 +3500 · 速度提升',
+          '#EC4899'
+        );
+        this.bridge.playSound('phase_shift');
+        return;
+      }
       // Check Boss Phase Shift (Level 6)
       if (this.currentLevel.phases && this.phaseIndex < this.currentLevel.phases.length - 1) {
         this.phaseIndex += 1;
@@ -3758,9 +4069,16 @@ export class GameCore {
     this.state = 'SETTLEMENT';
     this.bridge.playSound(victory ? 'victory' : 'gameover');
 
-    const timeUsedSec = Math.max(1, Math.round(this.currentLevel.durationSec - this.matchTimeLeft));
+    const timeUsedSec = this.isEndlessMode
+      ? Math.max(1, Math.floor(this.endlessElapsedSec))
+      : Math.max(1, Math.round(this.currentLevel.durationSec - this.matchTimeLeft));
     let stars = 0;
-    if (victory) {
+    if (this.isEndlessMode) {
+      if (this.endlessScore > (this.profile.endlessBestScore ?? 0)) {
+        this.profile.endlessBestScore = this.endlessScore;
+      }
+      stars = this.endlessScore >= 12000 ? 3 : this.endlessScore >= 5000 ? 2 : 1;
+    } else if (victory) {
       const hpRatio = this.playerHp / this.playerMaxHp;
       stars = hpRatio >= 0.7 ? 3 : hpRatio >= 0.35 ? 2 : 1;
       const prevStars = this.profile.stageStars[this.currentLevel.id] ?? 0;
@@ -3774,18 +4092,20 @@ export class GameCore {
       }
     }
 
-    const shardsEarned = victory
-      ? this.currentLevel.rewardShards + stars * 10 + this.newlyUnlockedThisRun.length * 8
-      : Math.max(8, Math.round(this.shredCount * 1.5 + this.formulaCount * 2));
+    const shardsEarned = this.isEndlessMode
+      ? Math.max(15, Math.round(this.endlessScore / 100))
+      : victory
+        ? this.currentLevel.rewardShards + stars * 10 + this.newlyUnlockedThisRun.length * 8
+        : Math.max(8, Math.round(this.shredCount * 1.5 + this.formulaCount * 2));
 
     this.profile.shards += shardsEarned;
     this.saveProfile();
 
     const { title, verdict } = this.generateDiagnosisText(victory, stars);
     this.diagnosisReport = {
-      victory,
+      victory: this.isEndlessMode ? true : victory,
       stageId: this.currentLevel.id,
-      stageName: this.currentLevel.name,
+      stageName: this.isEndlessMode ? `无尽加班（积分: ${this.endlessScore}）` : this.currentLevel.name,
       title,
       verdict,
       stars,
@@ -3804,6 +4124,12 @@ export class GameCore {
   }
 
   private generateDiagnosisText(victory: boolean, stars: number): { title: string; verdict: string } {
+    if (this.isEndlessMode) {
+      return {
+        title: this.endlessScore >= 10000 ? '极限加班之神 · 工位不朽传说' : '超时加班生存大师',
+        verdict: `“在无限字块狂暴轰炸中坚挺生存了 ${Math.floor(this.endlessElapsedSec)} 秒，狂揽 ${this.endlessScore} 积分！工位反骨与摸鱼造句技巧已登峰造极。”`,
+      };
+    }
     if (!victory) {
       return {
         title: '被画饼噎住的赛博牛马',

@@ -19,7 +19,14 @@ export interface WorkstationEvent {
   subtitle: string;
   icon: string;
   description: string;
-  effectType: 'coffee_speed' | 'noise_cancelling' | 'delay_meeting';
+  effectType:
+    | 'coffee_speed'
+    | 'noise_cancelling'
+    | 'delay_meeting'
+    | 'toilet_haven'
+    | 'pass_the_buck'
+    | 'ai_copilot'
+    | 'salary_day';
   color: string;
 }
 
@@ -259,6 +266,7 @@ export interface SaveProfile {
   totalShredded: number;
   totalMutated: number;
   totalFormulasFired: number;
+  endlessBestScore: number;
 }
 
 export interface DiagnosisReport {
