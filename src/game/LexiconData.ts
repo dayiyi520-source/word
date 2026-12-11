@@ -1,4 +1,16 @@
-import { GrammarRole, SemanticTone, TileRole, WordTileKind } from './types';
+import {
+  BannerTokenFunc,
+  BossWaveSpec,
+  DynamicComboMatch,
+  GrammarRole,
+  LongSentenceSpec,
+  SemanticTone,
+  ShieldWeaknessKind,
+  SlotTile,
+  TileRole,
+  WordPosTag,
+  WordTileKind,
+} from './types';
 
 export interface EnemyWordTemplate {
   text: string;
@@ -181,3 +193,347 @@ export const FALLBACK_QUIPS: string[] = [
 ];
 
 export const GARBLED_GLYPHS = ['▓▒░', '※§╬', '¤ØΨ', '╳@#', '∆≈≠'];
+
+export const WORKPLACE_LONG_SENTENCES: LongSentenceSpec[] = [
+  {
+    fullText: '这个很简单，你今晚顺便加班搞定！',
+    tokens: ['这', '个', '很', '简', '单', '，', '你', '今', '晚', '顺', '便', '加', '班', '搞', '定', '！'],
+    keywords: ['你', '搞', '定'],
+    chatTag: '崔主管 · 工作大群',
+  },
+  {
+    fullText: '你先按这个跑一版，明天再对齐！',
+    tokens: ['你', '先', '按', '这', '个', '跑', '一', '版', '，', '明', '天', '再', '对', '齐', '！'],
+    keywords: ['你', '先', '跑'],
+    chatTag: '崔主管 · @所有人',
+  },
+  {
+    fullText: '周末不强制，大家自愿支持一下！',
+    tokens: ['周', '末', '不', '强', '制', '，', '大', '家', '自', '愿', '支', '持', '一', '下', '！'],
+    keywords: ['不', '自', '愿'],
+    chatTag: '部门群 · 老板',
+  },
+  {
+    fullText: '这是锻炼你，年轻人不要只看钱！',
+    tokens: ['这', '是', '锻', '炼', '你', '，', '年', '轻', '人', '不', '要', '只', '看', '钱', '！'],
+    keywords: ['钱', '要', '看'],
+    chatTag: '老板私聊',
+  },
+  {
+    fullText: '收到请回复，今晚务必不准下班！',
+    tokens: ['收', '到', '请', '回', '复', '，', '今', '晚', '务', '必', '不', '准', '下', '班', '！'],
+    keywords: ['下', '班', '准'],
+    chatTag: '项目应急群 · @所有人',
+  },
+  {
+    fullText: '就改一点点，很快的根本不麻烦！',
+    tokens: ['就', '改', '一', '点', '点', '，', '很', '快', '的', '根', '本', '不', '麻', '烦', '！'],
+    keywords: ['不', '改'],
+    chatTag: '甲方对接群',
+  },
+  {
+    fullText: '能者多劳嘛，帮我顺手全做完吧！',
+    tokens: ['能', '者', '多', '劳', '嘛', '，', '帮', '我', '顺', '手', '全', '做', '完', '吧', '！'],
+    keywords: ['帮', '做', '完'],
+    chatTag: '崔主管 · 老板私聊',
+  },
+  {
+    fullText: '再开半小时，大家别急着下班走！',
+    tokens: ['再', '开', '半', '小', '时', '，', '大', '家', '别', '急', '着', '下', '班', '走', '！'],
+    keywords: ['别', '走', '下', '班'],
+    chatTag: '周会通知群',
+  },
+  {
+    fullText: '大家辛苦顶一下，年底发大红包！',
+    tokens: ['大', '家', '辛', '苦', '顶', '一', '下', '，', '年', '底', '发', '大', '红', '包', '！'],
+    keywords: ['发', '红', '包'],
+    chatTag: '公司全员群 · 老板',
+  },
+  {
+    fullText: '需求不急的，明早八点前发我就行！',
+    tokens: ['需', '求', '不', '急', '的', '，', '明', '早', '八', '点', '前', '发', '我', '就', '行', '！'],
+    keywords: ['不', '急', '发'],
+    chatTag: '产品需求群 · @你',
+  },
+  {
+    fullText: '我们是一家人，别老计较加班费！',
+    tokens: ['我', '们', '是', '一', '家', '人', '，', '别', '老', '计', '较', '加', '班', '费', '！'],
+    keywords: ['费', '加', '班'],
+    chatTag: '部门团建群 · 老板',
+  },
+  {
+    fullText: '五分钟出个方案，应该不难吧？',
+    tokens: ['五', '分', '钟', '出', '个', '方', '案', '，', '应', '该', '不', '难', '吧', '？'],
+    keywords: ['不', '难', '出'],
+    chatTag: '崔主管 · @你',
+  },
+  {
+    fullText: '想想办法，今天怎么也得赶赶进度！',
+    tokens: ['想', '想', '办', '法', '，', '今', '天', '怎', '么', '也', '得', '赶', '赶', '进', '度', '！'],
+    keywords: ['赶', '想', '办'],
+    chatTag: '崔主管 · 工作大群',
+  },
+  {
+    fullText: '改改细节，这个方案再磨磨就能过！',
+    tokens: ['改', '改', '细', '节', '，', '这', '个', '方', '案', '再', '磨', '磨', '就', '能', '过', '！'],
+    keywords: ['改', '磨', '过'],
+    chatTag: '甲方对接群 · @你',
+  },
+];
+
+const PUNCT_SET = new Set(['，', '。', '！', '？', '！！！']);
+
+const SUB_CHAR_SET = new Set([
+  '你', '我', '他', '她', '们', '大', '家', '人', '年', '轻', '钱',
+  '周', '末', '今', '晚', '明', '天', '早', '点', '半', '小', '时',
+  '五', '分', '钟', '八', '这', '个', '一', '版', '红', '包', '需',
+  '求', '方', '案', '班', '费', '手', '者', '劳', '细', '节', '办',
+  '法', '进', '度', '底', '前', '的', '了', '嘛', '吧', '根', '本',
+]);
+
+const CONNECTOR_CHAR_SET = new Set([
+  '，', '。', '？', '顺', '便', '再', '就', '并', '但', '而', '只', '嘛', '的', '呢',
+]);
+
+export function classifyCharPos(ch: string): WordPosTag {
+  if (PUNCT_SET.has(ch)) return 'PUNCT';
+  if (SUB_CHAR_SET.has(ch)) return 'SUB';
+  return 'VERB';
+}
+
+export function classifyTokenFunc(ch: string): BannerTokenFunc | undefined {
+  if (ch === '！' || ch === '！！！') return 'blast';
+  if (ch === '不') return 'freeze';
+  if (CONNECTOR_CHAR_SET.has(ch)) return 'connector';
+  return undefined;
+}
+
+export const MENTION_ALL_SENTENCES: LongSentenceSpec[] = [
+  {
+    fullText: '@全体成员，今晚线上通宵不准睡！',
+    tokens: ['今', '晚', '线', '上', '，', '通', '宵', '赶', '工', '不', '准', '睡', '！'],
+    keywords: ['不', '睡', '通'],
+    chatTag: '@全体成员 · 紧急加急',
+    specialKind: 'mention_all',
+  },
+  {
+    fullText: '@全体成员，所有需求五分钟后重改！',
+    tokens: ['所', '有', '需', '求', '，', '五', '分', '钟', '全', '重', '改', '！'],
+    keywords: ['改', '重', '全'],
+    chatTag: '@全体成员 · 老板急催',
+    specialKind: 'mention_all',
+  },
+];
+
+export const RECALL_BOMB_SENTENCES: LongSentenceSpec[] = [
+  {
+    fullText: '撤回中...刚说的加薪不算数！',
+    tokens: ['刚', '说', '的', '加', '薪', '，', '统', '统', '不', '算', '数', '！'],
+    keywords: ['加', '薪', '算'],
+    chatTag: '老板 · 撤回中',
+    specialKind: 'recalling',
+  },
+  {
+    fullText: '撤回中...那个锅全归你背！',
+    tokens: ['那', '个', '锅', '，', '今', '天', '全', '部', '归', '你', '背', '！'],
+    keywords: ['归', '你', '锅'],
+    chatTag: '崔主管 · 撤回中',
+    specialKind: 'recalling',
+  },
+];
+
+export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboMatch | null {
+  const filled = slots.filter((t): t is SlotTile => t !== null);
+  if (filled.length === 0) return null;
+
+  // 1. Check 发疯叠词爆: same VERB repeated >= 2 times + exclamation mark '！'
+  const verbCounts = new Map<string, number>();
+  let maxVerbRepeat = 0;
+  for (const t of filled) {
+    if (t.posTag === 'VERB') {
+      const next = (verbCounts.get(t.text) ?? 0) + 1;
+      verbCounts.set(t.text, next);
+      if (next > maxVerbRepeat) maxVerbRepeat = next;
+    }
+  }
+  const hasExclamation = filled.some((t) => t.text === '！' || t.text === '！！！');
+  if (maxVerbRepeat >= 2 && hasExclamation) {
+    return {
+      kind: 'madness_repeat',
+      title: `连环暴击 ×${maxVerbRepeat}`,
+      effectLabel: '叠词狂轰 · 暴击加伤 + 强震',
+      color: '#EC4899',
+      accentColor: '#FCE7F3',
+      icon: 'burst',
+      bonusDamage: 18 * maxVerbRepeat,
+      damageMult: 1.2 + (maxVerbRepeat - 2) * 0.35,
+      shieldBonusDamage: 12 * maxVerbRepeat,
+      repeatCount: maxVerbRepeat,
+      interruptBanner: false,
+      slowArenaSec: 0,
+      healEndurance: 0,
+      shakePower: 10 + maxVerbRepeat * 3,
+    };
+  }
+
+  const posSeq = filled.map((t) => t.posTag);
+  const firstPos = posSeq[0];
+
+  // Helper: check if tagA appears at idx >= 1 and tagB appears strictly after tagA
+  const hasOrderedAfterStart = (tagA: WordPosTag, tagB: WordPosTag): boolean => {
+    const idxA = posSeq.indexOf(tagA, 1);
+    if (idxA === -1) return false;
+    return posSeq.indexOf(tagB, idxA + 1) !== -1;
+  };
+
+  // 2. Check 正装怼人: 主 + 动 + 标
+  if (firstPos === 'SUB' && hasOrderedAfterStart('VERB', 'PUNCT')) {
+    return {
+      kind: 'formal_pierce',
+      title: '正装怼人',
+      effectLabel: '主+动+标 · 稳定高伤破盾',
+      color: '#0284C7',
+      accentColor: '#E0F2FE',
+      icon: 'shield',
+      bonusDamage: 24,
+      damageMult: 1.25,
+      shieldBonusDamage: 26,
+      repeatCount: 0,
+      interruptBanner: false,
+      slowArenaSec: 0,
+      healEndurance: 0,
+      shakePower: 9,
+    };
+  }
+
+  // 3. Check 反问扎心: 标 + 主 + 动
+  if (firstPos === 'PUNCT' && hasOrderedAfterStart('SUB', 'VERB')) {
+    return {
+      kind: 'inverted_retort',
+      title: '反问扎心',
+      effectLabel: '标+主+动 · 反问打断 + 额外破盾',
+      color: '#7C3AED',
+      accentColor: '#F3E8FF',
+      icon: 'bolt',
+      bonusDamage: 22,
+      damageMult: 1.22,
+      shieldBonusDamage: 32,
+      repeatCount: 0,
+      interruptBanner: true,
+      slowArenaSec: 2.0,
+      healEndurance: 0,
+      shakePower: 10,
+    };
+  }
+
+  // 4. Check 摆烂回击: 动 + 主 + 标
+  if (firstPos === 'VERB' && hasOrderedAfterStart('SUB', 'PUNCT')) {
+    return {
+      kind: 'slacker_chill',
+      title: '摆烂回击',
+      effectLabel: '动+主+标 · 回血减压 + 全场降速',
+      color: '#16A34A',
+      accentColor: '#DCFCE7',
+      icon: 'coffee',
+      bonusDamage: 16,
+      damageMult: 1.15,
+      shieldBonusDamage: 18,
+      repeatCount: 0,
+      interruptBanner: false,
+      slowArenaSec: 3.2,
+      healEndurance: 8,
+      shakePower: 8,
+    };
+  }
+
+  // 5. Base fallback: never blocks firing! Suggest helpful next tag
+  let nextHint = '自由直球反击 · 可直接甩出';
+  if (firstPos === 'SUB' && !posSeq.includes('VERB')) {
+    nextHint = '再点 动词 + 标点 → 正装怼人';
+  } else if (firstPos === 'SUB' && posSeq.includes('VERB') && !posSeq.includes('PUNCT')) {
+    nextHint = '再点 标点 → 正装怼人';
+  } else if (firstPos === 'PUNCT' && !posSeq.includes('SUB')) {
+    nextHint = '再点 主语 + 动词 → 反问扎心';
+  } else if (firstPos === 'PUNCT' && posSeq.includes('SUB') && !posSeq.includes('VERB')) {
+    nextHint = '再点 动词 → 反问扎心';
+  } else if (firstPos === 'VERB' && maxVerbRepeat >= 2 && !hasExclamation) {
+    nextHint = '再点「！」→ 连环暴击';
+  } else if (firstPos === 'VERB' && !posSeq.includes('SUB')) {
+    nextHint = '再点 主语 + 标点 → 摆烂回击';
+  } else if (firstPos === 'VERB' && posSeq.includes('SUB') && !posSeq.includes('PUNCT')) {
+    nextHint = '再点 标点 → 摆烂回击';
+  }
+
+  return {
+    kind: 'normal_counter',
+    title: '自由断章击',
+    effectLabel: nextHint,
+    color: '#475569',
+    accentColor: '#F1F5F9',
+    icon: 'sparkle',
+    bonusDamage: 0,
+    damageMult: 1.0,
+    shieldBonusDamage: 0,
+    repeatCount: 0,
+    interruptBanner: false,
+    slowArenaSec: 0,
+    healEndurance: 0,
+    shakePower: 5,
+  };
+}
+
+export function checkShieldWeakness(
+  weakness: ShieldWeaknessKind,
+  combo: DynamicComboMatch | null,
+  filled: SlotTile[]
+): boolean {
+  if (weakness === 'retort') {
+    return combo?.kind === 'inverted_retort' || filled.some((t) => t.text === '？');
+  }
+  if (weakness === 'blame') {
+    return (
+      combo?.kind === 'formal_pierce' ||
+      filled.some((t) => ['你', '改', '搞', '做', '完', '发', '跑', '顶', '帮', '归', '背'].includes(t.text))
+    );
+  }
+  if (weakness === 'madness') {
+    return (
+      combo?.kind === 'madness_repeat' ||
+      filled.some((t) => t.text === '！' || t.text === '！！！')
+    );
+  }
+  // 'slacker'
+  return (
+    combo?.kind === 'slacker_chill' ||
+    filled.some((t) => ['不', '走', '下', '班', '钱', '嘛', '吧', '睡'].includes(t.text))
+  );
+}
+
+export const BOSS_WAVES: BossWaveSpec[] = [
+  { bossName: '崔主管', statusHint: '正在疯狂派活…', maxShield: 100, weaknessKind: 'blame', weaknessTag: '怕甩锅' },
+  { bossName: '崔主管', statusHint: '画饼充能中！', maxShield: 120, weaknessKind: 'retort', weaknessTag: '怕反问' },
+  { bossName: '画饼总监', statusHint: 'Deadline 催命！', maxShield: 145, weaknessKind: 'madness', weaknessTag: '怕发疯' },
+  { bossName: 'OKR判官', statusHint: '需求反复横跳！', maxShield: 170, weaknessKind: 'slacker', weaknessTag: '怕摸鱼' },
+  { bossName: '催命老板', statusHint: '高压话术狂轰！', maxShield: 200, weaknessKind: 'retort', weaknessTag: '怕反问' },
+];
+
+export const BOSS_DISPATCH_QUOTES: string[] = [
+  '“这个很简单，今晚顺便搞定！”',
+  '“先按这个跑一版，明天对齐！”',
+  '“周末不强制，大家自愿支持！”',
+  '“年轻人多锻炼，别只盯着钱！”',
+  '“五分钟能出吧？等着用呢！”',
+  '“我们是一家人，别谈加班费！”',
+  '“客户说就改一点，很快不麻烦！”',
+  '“能者多劳嘛，顺手全做完吧！”',
+  '“大家辛苦顶一下，年底发红包！”',
+  '“再拉长半小时会，别急着走！”',
+];
+
+export const BOSS_HIT_QUOTES: string[] = [
+  '“喂！你别断章取义啊！！”',
+  '“我不是那个意思！！”',
+  '“怎么把话原封不动甩回来了？！”',
+  '“咳…你这字是跟谁学的？！”',
+];
+

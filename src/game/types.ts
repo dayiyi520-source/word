@@ -4,7 +4,9 @@ export type GameState =
   | 'STAGE_SELECT'
   | 'TALENTS'
   | 'CODEX'
+  | 'COUNTDOWN'
   | 'PLAYING'
+  | 'SHIELD_BREAK'
   | 'SLACKER_EVENT'
   | 'WAVE_TRANSITION'
   | 'BOSS_PHASE_SHIFT'
@@ -120,6 +122,9 @@ export interface Projectile {
   trueDamage: boolean;
   radius: number;
   damageApplied?: boolean;
+  comboMatch?: DynamicComboMatch;
+  isBigPoster?: boolean;
+  hitWeakness?: boolean;
 }
 
 export interface Particle {
@@ -129,12 +134,14 @@ export interface Particle {
   vy: number;
   size: number;
   color: string;
+  secondaryColor?: string;
   life: number;
   maxLife: number;
   text?: string;
   rotation: number;
   vRot: number;
-  kind: 'shard' | 'spark' | 'text' | 'ring';
+  kind: 'shard' | 'spark' | 'text' | 'ring' | 'glitch_bar' | 'hex_shard' | 'cyber_arc';
+  maxRadius?: number;
 }
 
 export interface FloatingCallout {
@@ -144,6 +151,7 @@ export interface FloatingCallout {
   vx?: number;
   gravity?: number;
   rotation?: number;
+  icon?: VectorIconKind;
   text: string;
   subtext?: string;
   badgeText?: string;
@@ -296,6 +304,197 @@ export interface Rect {
   h: number;
 }
 
+export type BossMood = 'angry' | 'hit' | 'shocked' | 'dizzy';
+
+export type VectorIconKind =
+  | 'clock'
+  | 'warning'
+  | 'anger_vein'
+  | 'sparkle'
+  | 'burst'
+  | 'pause'
+  | 'confetti'
+  | 'dizzy'
+  | 'coffee'
+  | 'replay'
+  | 'bolt'
+  | 'flame'
+  | 'siren'
+  | 'shield'
+  | 'scissors';
+
+export type WordPosTag = 'SUB' | 'VERB' | 'PUNCT';
+
+export type DynamicComboKind =
+  | 'formal_pierce'
+  | 'inverted_retort'
+  | 'madness_repeat'
+  | 'slacker_chill'
+  | 'normal_counter';
+
+export interface DynamicComboMatch {
+  kind: DynamicComboKind;
+  title: string;
+  effectLabel: string;
+  color: string;
+  accentColor: string;
+  icon: VectorIconKind;
+  bonusDamage: number;
+  damageMult: number;
+  shieldBonusDamage: number;
+  repeatCount: number;
+  interruptBanner: boolean;
+  slowArenaSec: number;
+  healEndurance: number;
+  shakePower: number;
+}
+
+export type ShieldWeaknessKind = 'retort' | 'blame' | 'madness' | 'slacker';
+
+export type BannerSpecialKind = 'normal' | 'mention_all' | 'recalling';
+
+export type BannerTokenFunc = 'blast' | 'freeze' | 'connector';
+
+export interface BannerToken {
+  id: number;
+  text: string;
+  posTag: WordPosTag;
+  specialFunc?: BannerTokenFunc;
+  isPunct: boolean;
+  isKeyword: boolean;
+  removed: boolean;
+  picked: boolean;
+  row: number;
+  col: number;
+  localX: number;
+  localY: number;
+  w: number;
+  h: number;
+  shakeTimer: number;
+}
+
+export interface SentenceBanner {
+  id: number;
+  fullText: string;
+  chatTag: string;
+  specialKind: BannerSpecialKind;
+  tokens: BannerToken[];
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  headerH: number;
+  rowCount: number;
+  rowHeights: number[];
+  rowWidths: number[];
+  vx: number;
+  vy: number;
+  splitSlowFactor: number;
+  freezeTimer: number;
+  recallTimer: number;
+  maxRecallTimer: number;
+  baseDamage: number;
+  slicedCount: number;
+  pickedCount: number;
+  hitFlash: number;
+  slowTimer: number;
+}
+
+export interface LongSentenceSpec {
+  fullText: string;
+  tokens: string[];
+  keywords: string[];
+  chatTag?: string;
+  specialKind?: BannerSpecialKind;
+}
+
+export interface SlotTile {
+  id: number;
+  text: string;
+  posTag: WordPosTag;
+  isPunct: boolean;
+  isKeyword: boolean;
+  popAnim: number;
+}
+
+export interface SplitScrap {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  text: string;
+  vx: number;
+  vy: number;
+  rot: number;
+  vRot: number;
+  age: number;
+  maxAge: number;
+  color: string;
+  kind?: 'paper' | 'wood' | 'ice';
+}
+
+export interface FlyingTileAnim {
+  text: string;
+  posTag: WordPosTag;
+  isKeyword: boolean;
+  isPunct: boolean;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  progress: number;
+  targetSlotIndex: number;
+  tileData: SlotTile;
+}
+
+export interface SlashTrailPoint {
+  x: number;
+  y: number;
+  age: number;
+}
+
+export interface SlashFlash {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  age: number;
+  maxAge: number;
+}
+
+export interface BossWaveSpec {
+  bossName: string;
+  statusHint: string;
+  maxShield: number;
+  weaknessKind: ShieldWeaknessKind;
+  weaknessTag: string;
+}
+
+export interface FiredQuoteRecord {
+  text: string;
+  comboTitle: string;
+  damage: number;
+  hitWeakness: boolean;
+  grade: 'SSS' | 'S' | 'A' | 'B';
+}
+
+export interface SettlementSummary {
+  victory: boolean;
+  timeSurvived: number;
+  shieldsBroken: number;
+  totalCounters: number;
+  maxCombo: number;
+  score: number;
+  bestScore: number;
+  isNewBest: boolean;
+  canRevive: boolean;
+  rankTitle: string;
+  verdict: string;
+  damageGrade: 'SSS' | 'S' | 'A' | 'B';
+  bestQuote: FiredQuoteRecord | null;
+  topQuotes: FiredQuoteRecord[];
+}
+
 export interface LayoutMetrics {
   canvasW: number;
   canvasH: number;
@@ -303,12 +502,17 @@ export interface LayoutMetrics {
   scale: number;
   safeTop: number;
   isWideDesktop: boolean;
-  topHudRect: Rect;
-  bossZoneRect: Rect;
+  topZoneRect: Rect;
+  enduranceRect: Rect;
+  energyRect: Rect;
+  bossRect: Rect;
+  shieldBubbleRect: Rect;
+  timerStripRect: Rect;
   arenaRect: Rect;
-  shredderRect: Rect;
-  clipRect: Rect;
-  editorRect: Rect;
+  bottomZoneRect: Rect;
+  sentenceFrameRect: Rect;
+  sentenceSlotRects: Rect[];
   fireBtnRect: Rect;
-  hpBarRect: Rect;
 }
+
+
