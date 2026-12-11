@@ -155,6 +155,10 @@ export class PlatformAdapter {
     this.audio.setBgm(track, muffled);
   }
 
+  public playShieldBreakBgmFill(): void {
+    this.audio.playShieldBreakBgmFill();
+  }
+
   public setMuted(muted: boolean): void {
     this.audio.setMuted(muted);
   }

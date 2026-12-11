@@ -329,6 +329,38 @@ export class AudioSynth {
     }
   }
 
+  public playShieldBreakBgmFill(): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx || !this.bgmBus) return;
+
+    const now = ctx.currentTime;
+    // Temporarily brighten the BGM master filter for 1.5s climax lift
+    if (this.bgmFilter && !this.bgmMuffled) {
+      this.bgmFilter.frequency.cancelScheduledValues(now);
+      this.bgmFilter.frequency.setValueAtTime(14500, now);
+      this.bgmFilter.frequency.setTargetAtTime(10500, now + 1.1, 0.25);
+    }
+
+    // Crisp 6-note rising synth arpeggio variation + snare roll + climax power chord
+    const riserNotes = [64, 67, 71, 76, 79, 83, 88]; // Em -> E6 pentatonic rocket
+    riserNotes.forEach((midi, idx) => {
+      const t = now + idx * 0.068;
+      this.bgmNeonPluck(ctx, t, midiToHz(midi), 0.14, 0.14);
+      if (idx >= 3 && idx % 2 === 1) {
+        this.bgmCyberSnare(ctx, t, 0.15, 3400);
+      }
+    });
+
+    // Peak hit at +0.48s: octave cyber brass chord + bright kick
+    const dropTime = now + 0.48;
+    this.bgmElectroKick(ctx, dropTime, 0.46, 160, 42);
+    [64, 71, 76, 83].forEach((midi) => {
+      this.bgmCyberStab(ctx, dropTime, midiToHz(midi), 0.42, 0.065, false);
+    });
+  }
+
   public unlock(): void {
     if (typeof window === 'undefined') return;
     const AudioCtx =

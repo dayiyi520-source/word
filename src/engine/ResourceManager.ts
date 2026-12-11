@@ -1,23 +1,15 @@
 import { PlatformAdapter, PlatformImage } from '../adapter/PlatformAdapter';
 
-export type AssetKey =
-  | 'lobby_desk'
-  | 'boss_pua'
-  | 'boss_pie'
-  | 'shredder'
-  | 'stamp_badge';
+export type AssetKey = never;
 
-const ASSET_MANIFEST: Record<AssetKey, string> = {
-  lobby_desk: '/src/assets/images/funny_lobby_desk_1796663922912.jpg',
-  boss_pua: '/src/assets/images/funny_boss_manager_1796663924337.jpg',
-  boss_pie: '/src/assets/images/funny_boss_pie_1796663924242.jpg',
-  shredder: '/src/assets/images/funny_shredder_monster_1796663924436.jpg',
-  stamp_badge: '/src/assets/images/funny_stamp_badge_1796663924269.jpg',
-};
+const ASSET_MANIFEST: Record<string, string> = {};
 
+/**
+ * 统一资源管理器（当前全资源采用 100% 程序化矢量绘制与 WebAudio 波形合成，零静态图片依赖）
+ */
 export class ResourceManager {
   private adapter: PlatformAdapter;
-  private images = new Map<AssetKey, PlatformImage>();
+  private images = new Map<string, PlatformImage>();
   private loaded = 0;
   private total = Object.keys(ASSET_MANIFEST).length;
   private ready = false;
@@ -35,14 +27,14 @@ export class ResourceManager {
     return this.ready;
   }
 
-  public getImage(key: AssetKey): CanvasImageSource | null {
+  public getImage(key: string): CanvasImageSource | null {
     const img = this.images.get(key);
     if (!img || !img.complete || img.width <= 0) return null;
     return img as unknown as CanvasImageSource;
   }
 
   public preloadAll(onProgress?: (progress: number) => void): Promise<void> {
-    const entries = Object.entries(ASSET_MANIFEST) as [AssetKey, string][];
+    const entries = Object.entries(ASSET_MANIFEST);
     this.loaded = 0;
     this.total = entries.length;
     this.ready = false;

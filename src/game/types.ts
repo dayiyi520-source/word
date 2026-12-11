@@ -371,6 +371,7 @@ export interface BannerToken {
   w: number;
   h: number;
   shakeTimer: number;
+  sourceSentence?: string;
 }
 
 export interface SentenceBanner {
@@ -415,6 +416,7 @@ export interface SlotTile {
   isPunct: boolean;
   isKeyword: boolean;
   popAnim: number;
+  sourceSentence?: string;
 }
 
 export interface SplitScrap {
@@ -440,11 +442,14 @@ export interface FlyingTileAnim {
   isPunct: boolean;
   fromX: number;
   fromY: number;
+  hoverX?: number;
+  hoverY?: number;
   toX: number;
   toY: number;
   progress: number;
   targetSlotIndex: number;
   tileData: SlotTile;
+  sourceSentence?: string;
 }
 
 export interface SlashTrailPoint {
@@ -472,10 +477,11 @@ export interface BossWaveSpec {
 
 export interface FiredQuoteRecord {
   text: string;
+  sourceSentence: string;
   comboTitle: string;
   damage: number;
   hitWeakness: boolean;
-  grade: 'SSS' | 'S' | 'A' | 'B';
+  grade: 'SSS' | 'S' | 'A' | 'B' | 'C';
 }
 
 export interface SettlementSummary {

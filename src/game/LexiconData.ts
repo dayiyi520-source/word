@@ -342,11 +342,14 @@ export const RECALL_BOMB_SENTENCES: LongSentenceSpec[] = [
   },
 ];
 
-export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboMatch | null {
+export function evaluateSentenceCombo(
+  slots: (SlotTile | null)[],
+  tutorialOnlyFormal = false
+): DynamicComboMatch | null {
   const filled = slots.filter((t): t is SlotTile => t !== null);
   if (filled.length === 0) return null;
 
-  // 1. Check 发疯叠词爆: same VERB repeated >= 2 times + exclamation mark '！'
+  // 1. Check 连环暴击: same VERB repeated >= 2 times + exclamation mark '！'
   const verbCounts = new Map<string, number>();
   let maxVerbRepeat = 0;
   for (const t of filled) {
@@ -357,7 +360,7 @@ export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboM
     }
   }
   const hasExclamation = filled.some((t) => t.text === '！' || t.text === '！！！');
-  if (maxVerbRepeat >= 2 && hasExclamation) {
+  if (!tutorialOnlyFormal && maxVerbRepeat >= 2 && hasExclamation) {
     return {
       kind: 'madness_repeat',
       title: `连环暴击 ×${maxVerbRepeat}`,
@@ -365,9 +368,9 @@ export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboM
       color: '#EC4899',
       accentColor: '#FCE7F3',
       icon: 'burst',
-      bonusDamage: 18 * maxVerbRepeat,
-      damageMult: 1.2 + (maxVerbRepeat - 2) * 0.35,
-      shieldBonusDamage: 12 * maxVerbRepeat,
+      bonusDamage: 20 * maxVerbRepeat,
+      damageMult: 1.25 + (maxVerbRepeat - 2) * 0.35,
+      shieldBonusDamage: 14 * maxVerbRepeat,
       repeatCount: maxVerbRepeat,
       interruptBanner: false,
       slowArenaSec: 0,
@@ -395,9 +398,9 @@ export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboM
       color: '#0284C7',
       accentColor: '#E0F2FE',
       icon: 'shield',
-      bonusDamage: 24,
-      damageMult: 1.25,
-      shieldBonusDamage: 26,
+      bonusDamage: 26,
+      damageMult: 1.3,
+      shieldBonusDamage: 28,
       repeatCount: 0,
       interruptBanner: false,
       slowArenaSec: 0,
@@ -407,7 +410,7 @@ export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboM
   }
 
   // 3. Check 反问扎心: 标 + 主 + 动
-  if (firstPos === 'PUNCT' && hasOrderedAfterStart('SUB', 'VERB')) {
+  if (!tutorialOnlyFormal && firstPos === 'PUNCT' && hasOrderedAfterStart('SUB', 'VERB')) {
     return {
       kind: 'inverted_retort',
       title: '反问扎心',
@@ -415,9 +418,9 @@ export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboM
       color: '#7C3AED',
       accentColor: '#F3E8FF',
       icon: 'bolt',
-      bonusDamage: 22,
-      damageMult: 1.22,
-      shieldBonusDamage: 32,
+      bonusDamage: 24,
+      damageMult: 1.28,
+      shieldBonusDamage: 34,
       repeatCount: 0,
       interruptBanner: true,
       slowArenaSec: 2.0,
@@ -427,7 +430,7 @@ export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboM
   }
 
   // 4. Check 摆烂回击: 动 + 主 + 标
-  if (firstPos === 'VERB' && hasOrderedAfterStart('SUB', 'PUNCT')) {
+  if (!tutorialOnlyFormal && firstPos === 'VERB' && hasOrderedAfterStart('SUB', 'PUNCT')) {
     return {
       kind: 'slacker_chill',
       title: '摆烂回击',
@@ -435,9 +438,9 @@ export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboM
       color: '#16A34A',
       accentColor: '#DCFCE7',
       icon: 'coffee',
-      bonusDamage: 16,
-      damageMult: 1.15,
-      shieldBonusDamage: 18,
+      bonusDamage: 18,
+      damageMult: 1.2,
+      shieldBonusDamage: 20,
       repeatCount: 0,
       interruptBanner: false,
       slowArenaSec: 3.2,
@@ -446,40 +449,67 @@ export function evaluateSentenceCombo(slots: (SlotTile | null)[]): DynamicComboM
     };
   }
 
-  // 5. Base fallback: never blocks firing! Suggest helpful next tag
-  let nextHint = '自由直球反击 · 可直接甩出';
-  if (firstPos === 'SUB' && !posSeq.includes('VERB')) {
-    nextHint = '再点 动词 + 标点 → 正装怼人';
-  } else if (firstPos === 'SUB' && posSeq.includes('VERB') && !posSeq.includes('PUNCT')) {
-    nextHint = '再点 标点 → 正装怼人';
-  } else if (firstPos === 'PUNCT' && !posSeq.includes('SUB')) {
-    nextHint = '再点 主语 + 动词 → 反问扎心';
-  } else if (firstPos === 'PUNCT' && posSeq.includes('SUB') && !posSeq.includes('VERB')) {
-    nextHint = '再点 动词 → 反问扎心';
-  } else if (firstPos === 'VERB' && maxVerbRepeat >= 2 && !hasExclamation) {
-    nextHint = '再点「！」→ 连环暴击';
-  } else if (firstPos === 'VERB' && !posSeq.includes('SUB')) {
-    nextHint = '再点 主语 + 标点 → 摆烂回击';
-  } else if (firstPos === 'VERB' && posSeq.includes('SUB') && !posSeq.includes('PUNCT')) {
-    nextHint = '再点 标点 → 摆烂回击';
+  // 5. Base fallback: never blocks firing, but clearly low scratch damage ("未成句 · 刮痧")
+  let nextHint = tutorialOnlyFormal
+    ? '按【主 → 动 → 标】点选成句'
+    : '未成句(刮痧) · 凑招式伤翻倍';
+  if (tutorialOnlyFormal) {
+    if (!posSeq.includes('SUB')) {
+      nextHint = '先点蓝色【主】字（如「你」）';
+    } else if (firstPos === 'SUB' && !posSeq.includes('VERB')) {
+      nextHint = '再点橙色【动】字（如「搞」）';
+    } else if (firstPos === 'SUB' && posSeq.includes('VERB') && !posSeq.includes('PUNCT')) {
+      nextHint = '最后点紫色【标】「！」成句';
+    } else if (firstPos !== 'SUB') {
+      nextHint = '点下方槽位退回，先放【主】字';
+    }
+  } else {
+    if (firstPos === 'SUB' && !posSeq.includes('VERB')) {
+      nextHint = '再点 动 + 标 → 正装怼人';
+    } else if (firstPos === 'SUB' && posSeq.includes('VERB') && !posSeq.includes('PUNCT')) {
+      nextHint = '再点 标 → 正装怼人';
+    } else if (firstPos === 'PUNCT' && !posSeq.includes('SUB')) {
+      nextHint = '再点 主 + 动 → 反问扎心';
+    } else if (firstPos === 'PUNCT' && posSeq.includes('SUB') && !posSeq.includes('VERB')) {
+      nextHint = '再点 动 → 反问扎心';
+    } else if (firstPos === 'VERB' && maxVerbRepeat >= 2 && !hasExclamation) {
+      nextHint = '再点「！」→ 连环暴击';
+    } else if (firstPos === 'VERB' && !posSeq.includes('SUB')) {
+      nextHint = '再点 主 + 标 → 摆烂回击';
+    } else if (firstPos === 'VERB' && posSeq.includes('SUB') && !posSeq.includes('PUNCT')) {
+      nextHint = '再点 标 → 摆烂回击';
+    }
   }
 
   return {
     kind: 'normal_counter',
-    title: '自由断章击',
+    title: '未成句·刮痧',
     effectLabel: nextHint,
-    color: '#475569',
+    color: '#64748B',
     accentColor: '#F1F5F9',
     icon: 'sparkle',
     bonusDamage: 0,
-    damageMult: 1.0,
+    damageMult: 0.45,
     shieldBonusDamage: 0,
     repeatCount: 0,
     interruptBanner: false,
     slowArenaSec: 0,
     healEndurance: 0,
-    shakePower: 5,
+    shakePower: 3,
   };
+}
+
+export function getShieldWeaknessCondition(weakness: ShieldWeaknessKind): string {
+  switch (weakness) {
+    case 'blame':
+      return '含「你/搞/改」或 主+动+标';
+    case 'retort':
+      return '含「？」或 标+主+动';
+    case 'madness':
+      return '含「！」或 同动×2+！';
+    case 'slacker':
+      return '含「不/走/下/班/钱」或 动+主+标';
+  }
 }
 
 export function checkShieldWeakness(
@@ -507,6 +537,27 @@ export function checkShieldWeakness(
     combo?.kind === 'slacker_chill' ||
     filled.some((t) => ['不', '走', '下', '班', '钱', '嘛', '吧', '睡'].includes(t.text))
   );
+}
+
+export function getWeaknessProgressHint(
+  weakness: ShieldWeaknessKind,
+  combo: DynamicComboMatch | null,
+  filled: SlotTile[]
+): { hit: boolean; hint: string } {
+  const hit = checkShieldWeakness(weakness, combo, filled);
+  if (hit) {
+    return { hit: true, hint: '已命中弱点 ×1.65' };
+  }
+  switch (weakness) {
+    case 'blame':
+      return { hit: false, hint: '差「你/搞」或 主+动+标' };
+    case 'retort':
+      return { hit: false, hint: '差「？」或 标+主+动' };
+    case 'madness':
+      return { hit: false, hint: '差「！」或 同动+！' };
+    case 'slacker':
+      return { hit: false, hint: '差「不/走/下/班」或 动+主+标' };
+  }
 }
 
 export const BOSS_WAVES: BossWaveSpec[] = [

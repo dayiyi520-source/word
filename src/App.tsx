@@ -21,6 +21,7 @@ export default function App() {
         loadData: (key, fallback) => adapter.loadData(key, fallback),
         playSound: (name) => adapter.playSound(name),
         setBgm: (track, muffled) => adapter.setBgm(track, muffled),
+        playShieldBreakBgmFill: () => adapter.playShieldBreakBgmFill(),
         setMuted: (muted) => adapter.setMuted(muted),
         isMuted: () => adapter.isMuted(),
         vibrate: (level) => adapter.vibrate(level),
