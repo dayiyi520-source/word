@@ -57,6 +57,7 @@ export interface UIButton {
 interface StoredMeta {
   bestScore: number;
   muted: boolean;
+  tutorialDone?: boolean;
   easyTutorialDone?: boolean;
 }
 
@@ -117,7 +118,6 @@ export class GameCore {
   public layout: LayoutMetrics;
 
   public state: GameState = 'INIT';
-  public loadProgress = 0;
   public totalTime = 0;
 
   // Top Zone: Player Endurance & Boss Shield
@@ -160,6 +160,7 @@ export class GameCore {
   public countdownTimer = 0;
   private lastCountdownDigit = 0;
   public prePauseState: 'COUNTDOWN' | 'PLAYING' = 'PLAYING';
+  public isTutorialMatch = false;
   public tutorialStep: 0 | 1 | 2 | 3 = 0;
   public shieldBreakTimer = 0;
   private shieldBreakSparkAccum = 0;
@@ -265,7 +266,8 @@ export class GameCore {
     this.meta = {
       bestScore: typeof saved.bestScore === 'number' ? saved.bestScore : 0,
       muted: Boolean(saved.muted),
-      easyTutorialDone: Boolean(saved.easyTutorialDone),
+      tutorialDone: false,
+      easyTutorialDone: false,
     };
     this.bridge.setMuted(this.meta.muted);
     this.initDailyTopicHook();
@@ -288,10 +290,6 @@ export class GameCore {
 
   private saveMeta(): void {
     this.bridge.saveData(SAVE_KEY, this.meta);
-  }
-
-  public setLoadingProgress(progress: number): void {
-    this.loadProgress = Math.max(0, Math.min(1, progress));
   }
 
   public onAssetsReady(): void {
@@ -350,24 +348,47 @@ export class GameCore {
     this.showToast(`今日固定话题(${this.dailyDateKey.slice(5)})：${topic.title}`, '#10B981', 2.2, 'sparkle');
   }
 
-  public skipTutorial(): void {
-    if (this.tutorialStep === 0) return;
-    this.tutorialStep = 0;
+  public unlockTopicsFromLobby(): void {
+    this.meta.tutorialDone = true;
     this.meta.easyTutorialDone = true;
     this.saveMeta();
+    this.bridge.playSound('unlock');
+    this.showToast('已解锁全部职场话题与三档难度！', '#10B981', 2.4, 'sparkle');
+  }
+
+  public skipTutorial(): void {
+    this.meta.tutorialDone = true;
+    this.meta.easyTutorialDone = true;
+    this.saveMeta();
+    this.bridge.playSound('tap');
+    if (this.isTutorialMatch) {
+      this.clearMatchEntities();
+      this.isTutorialMatch = false;
+      this.tutorialStep = 0;
+      this.overdriveTimer = 0;
+      this.rebelEnergy = 0;
+      this.shieldBreakTimer = 0;
+      this.countdownTimer = 0;
+      this.bossMood = 'angry';
+      this.bossQuote = BOSS_DISPATCH_QUOTES[0];
+      this.state = 'LOBBY';
+      this.syncBgm();
+      this.showToast('已跳过新手教学 · 职场话题与三档难度已解锁！', '#38BDF8', 2.6, 'sparkle');
+      return;
+    }
+    this.tutorialStep = 0;
     this.spawnTimer = 1.6;
     this.refreshActiveCombo();
-    this.bridge.playSound('tap');
     this.showToast('已跳过教学 · 自由反击老板吧！', '#38BDF8', 2.2, 'sparkle');
   }
 
-  public replayEasyTutorial(): void {
-    this.difficulty = 'easy';
-    this.startNewMatch(true);
+  public startTutorialMatch(): void {
+    this.startMatchInternal(true);
   }
 
   public returnToLobby(): void {
     this.clearMatchEntities();
+    this.isTutorialMatch = false;
     this.tutorialStep = 0;
     this.overdriveTimer = 0;
     this.rebelEnergy = 0;
@@ -460,66 +481,96 @@ export class GameCore {
     const stage: Rect = { x: stageX, y: stageY, w: stageW, h: stageH };
     const scale = Math.min(Math.max(Math.min(stageW / 390, stageH / 693), 0.72), 1.45);
     const pad = Math.round(10 * scale);
-    const safeTop = isWideDesktop ? Math.round(6 * scale) : Math.round(Math.min(26, stageH * 0.032));
+    const safeTop = isWideDesktop ? Math.round(6 * scale) : Math.round(Math.min(20, stageH * 0.025));
 
-    // Exact 22% / 53% / 25% vertical split
-    const topZoneH = Math.round(stageH * 0.22);
-    const bottomZoneH = Math.round(stageH * 0.25);
+    // Structured Top Zone: Row 1 Utility Header -> Row 2 Boss Shield Bar -> Row 3 Office Stage (Boss + Speech Bubble)
+    const row1Y = stageY + safeTop;
+    const row1H = Math.round(22 * scale);
+    const row2Y = row1Y + row1H + Math.round(5 * scale);
+    const row2H = Math.round(22 * scale);
+    const hudBandBot = row2Y + row2H + Math.round(6 * scale);
+
+    const deskApronH = Math.round(20 * scale);
+    const minTopZoneH = hudBandBot - stageY + Math.round(88 * scale) + deskApronH;
+    const topZoneH = Math.max(Math.round(stageH * 0.248), minTopZoneH);
+    const bottomZoneH = Math.max(Math.round(stageH * 0.275), Math.round(186 * scale));
     const arenaH = stageH - topZoneH - bottomZoneH;
 
     const topZoneRect: Rect = { x: stageX, y: stageY, w: stageW, h: topZoneH };
     const arenaRect: Rect = { x: stageX, y: stageY + topZoneH, w: stageW, h: arenaH };
     const bottomZoneRect: Rect = { x: stageX, y: stageY + topZoneH + arenaH, w: stageW, h: bottomZoneH };
 
-    const topInnerY = stageY + safeTop + Math.round(8 * scale);
-    const topContentH = Math.max(82, topZoneH - safeTop - Math.round(10 * scale));
-
-    const timerW = Math.round(142 * scale);
-    const timerH = Math.round(20 * scale);
+    const usableW = stageW - pad * 2;
+    const btnSize = row1H;
+    const timerW = Math.min(
+      Math.round(236 * scale),
+      Math.max(120, usableW - btnSize * 2 - Math.round(16 * scale))
+    );
     const timerStripRect: Rect = {
       x: Math.round(stageX + stageW * 0.5 - timerW * 0.5),
-      y: stageY + Math.max(3, Math.round(safeTop * 0.25)),
+      y: row1Y,
       w: timerW,
-      h: timerH,
+      h: row1H,
     };
 
-    const endW = Math.round((stageW - pad * 2) * 0.33);
+    // Row 2 of Top Zone: Full-width Boss Shield Bar
+    const bossShieldBarRect: Rect = {
+      x: stageX + pad,
+      y: row2Y,
+      w: usableW,
+      h: row2H,
+    };
+
+    const deskTopY = topZoneRect.y + topZoneRect.h - deskApronH;
+    const sceneTopY = hudBandBot;
+    const sceneH = Math.max(70, deskTopY - sceneTopY);
+
+    const bossW = Math.round(usableW * 0.35);
+    const bossRect: Rect = {
+      x: stageX + pad + Math.round(12 * scale),
+      y: sceneTopY,
+      w: bossW,
+      h: sceneH,
+    };
+
+    const bubbleGap = Math.round(12 * scale);
+    const shieldBubbleX = bossRect.x + bossRect.w + bubbleGap;
+    const shieldBubbleW = Math.max(120, stageX + stageW - pad - shieldBubbleX);
+    const shieldBubbleH = Math.max(
+      70,
+      Math.min(Math.round(98 * scale), sceneH - Math.round(4 * scale))
+    );
+    const shieldBubbleRect: Rect = {
+      x: shieldBubbleX,
+      y: deskTopY - Math.round(3 * scale) - shieldBubbleH,
+      w: shieldBubbleW,
+      h: shieldBubbleH,
+    };
+
+    // Bottom Zone: Player Endurance + Rebel Meters along top defense border -> combo strip -> 5-slot tray -> 甩回去！ button
+    const botPadX = Math.round(14 * scale);
+    const playerHudY = bottomZoneRect.y + Math.round(6 * scale);
+    const playerHudH = Math.round(22 * scale);
+    const meterGap = Math.round(8 * scale);
+    const endW = Math.round((usableW - meterGap) * 0.52);
     const enduranceRect: Rect = {
-      x: stageX + pad + Math.round(4 * scale),
-      y: topInnerY + Math.round(4 * scale),
+      x: stageX + pad,
+      y: playerHudY,
       w: endW,
-      h: Math.round(topContentH * 0.54),
+      h: playerHudH,
     };
     const energyRect: Rect = {
-      x: enduranceRect.x + Math.round(2 * scale),
-      y: enduranceRect.y + enduranceRect.h + Math.round(4 * scale),
-      w: enduranceRect.w + Math.round(6 * scale),
-      h: Math.max(20, Math.round(topContentH * 0.29)),
+      x: enduranceRect.x + endW + meterGap,
+      y: playerHudY,
+      w: usableW - endW - meterGap,
+      h: playerHudH,
     };
 
-    const shieldW = Math.round((stageW - pad * 2) * 0.37);
-    const shieldBubbleRect: Rect = {
-      x: stageX + stageW - pad - shieldW,
-      y: topInnerY + Math.round(2 * scale),
-      w: shieldW,
-      h: Math.round(topContentH * 0.86),
-    };
-
-    const bossW = Math.round(stageW * 0.34);
-    const bossRect: Rect = {
-      x: Math.round(stageX + stageW * 0.47 - bossW * 0.5),
-      y: timerStripRect.y + timerStripRect.h + Math.round(2 * scale),
-      w: bossW,
-      h: Math.max(60, topZoneRect.y + topZoneRect.h - (timerStripRect.y + timerStripRect.h) - Math.round(4 * scale)),
-    };
-
-    // Bottom Zone: live combo badge header -> 5-slot horizontal tray -> 甩回去！ button
-    const botPadX = Math.round(14 * scale);
-    const trayLabelH = Math.round(28 * scale);
-    const trayH = Math.round(Math.min(62 * scale, bottomZoneH * 0.37));
+    const trayLabelH = Math.round(25 * scale);
+    const trayH = Math.round(Math.min(58 * scale, bottomZoneH * 0.31));
     const sentenceFrameRect: Rect = {
       x: stageX + botPadX,
-      y: bottomZoneRect.y + Math.round(6 * scale) + trayLabelH,
+      y: playerHudY + playerHudH + trayLabelH + Math.round(3 * scale),
       w: stageW - botPadX * 2,
       h: trayH,
     };
@@ -541,11 +592,11 @@ export class GameCore {
     }
 
     const remainingBotH = bottomZoneRect.y + bottomZoneRect.h - (sentenceFrameRect.y + sentenceFrameRect.h);
-    const fireBtnH = Math.round(Math.min(50 * scale, remainingBotH - Math.round(16 * scale)));
+    const fireBtnH = Math.round(Math.min(48 * scale, remainingBotH - Math.round(12 * scale)));
     const fireBtnW = Math.round(stageW * 0.58);
     const fireBtnRect: Rect = {
       x: Math.round(stageX + stageW * 0.5 - fireBtnW * 0.5),
-      y: sentenceFrameRect.y + sentenceFrameRect.h + Math.round((remainingBotH - Math.max(40, fireBtnH)) * 0.45),
+      y: sentenceFrameRect.y + sentenceFrameRect.h + Math.round((remainingBotH - Math.max(40, fireBtnH)) * 0.42),
       w: fireBtnW,
       h: Math.max(40, fireBtnH),
     };
@@ -558,6 +609,7 @@ export class GameCore {
       safeTop,
       isWideDesktop,
       topZoneRect,
+      bossShieldBarRect,
       enduranceRect,
       energyRect,
       bossRect,
@@ -571,13 +623,22 @@ export class GameCore {
     };
   }
 
-  public startNewMatch(forceTutorial = false): void {
+  private getActiveTopic() {
+    if (this.isTutorialMatch) return null;
+    return this.workplaceTopics[this.currentTopicIndex] ?? null;
+  }
+
+  public startNewMatch(): void {
+    this.startMatchInternal(false);
+  }
+
+  private startMatchInternal(runTutorial: boolean): void {
     this.clearMatchEntities();
     this.endurance = 100;
     this.maxEndurance = 100;
     this.enduranceTrail = 100;
 
-    const runTutorial = this.difficulty === 'easy' && (!this.meta.easyTutorialDone || forceTutorial);
+    this.isTutorialMatch = runTutorial;
     this.tutorialStep = runTutorial ? 1 : 0;
 
     this.bossWaveIndex = 0;
@@ -586,7 +647,7 @@ export class GameCore {
       ? 80
       : Math.round(wave0.maxShield * this.getDifficultyShieldMult());
     this.bossName = wave0.bossName;
-    this.bossStatusHint = wave0.statusHint;
+    this.bossStatusHint = runTutorial ? '新手入职特训…' : wave0.statusHint;
     this.bossWeaknessKind = wave0.weaknessKind;
     this.bossWeaknessTag = wave0.weaknessTag;
     this.bossQuote = BOSS_DISPATCH_QUOTES[0];
@@ -623,9 +684,9 @@ export class GameCore {
     this.toastIcon = null;
     this.toastTimer = 0;
 
-    // 3-2-1 pre-match countdown before first banner drops
-    this.countdownTimer = 3.0;
-    this.lastCountdownDigit = 3;
+    // Pre-match countdown (2s snappy for tutorial, 3s standard for topic battles)
+    this.countdownTimer = runTutorial ? 2.0 : 3.0;
+    this.lastCountdownDigit = runTutorial ? 2 : 3;
     this.prePauseState = 'COUNTDOWN';
     this.state = 'COUNTDOWN';
     this.bridge.playSound('countdown_tick');
@@ -680,13 +741,14 @@ export class GameCore {
 
   private getTierParams(): { dropSpeed: number; spawnInterval: number; bottomDamage: number } {
     const tier = Math.min(4, Math.floor(this.elapsedSec / 15) + 1);
-    const topic = this.workplaceTopics[this.currentTopicIndex];
-    const diffMult =
-      this.difficulty === 'easy'
-        ? 0.75
-        : this.difficulty === 'hell'
-        ? 1.3
-        : 1.0;
+    const topic = this.getActiveTopic();
+    const diffMult = this.isTutorialMatch
+      ? 0.75
+      : this.difficulty === 'easy'
+      ? 0.75
+      : this.difficulty === 'hell'
+      ? 1.3
+      : 1.0;
     const fridayLateMult = topic?.fridayRush && this.elapsedSec >= 30 ? 1.25 : 1.0;
     const topicMult = (topic?.dropMult ?? 1.0) * fridayLateMult;
     const factor = diffMult * topicMult;
@@ -743,7 +805,7 @@ export class GameCore {
     const specialKind: BannerSpecialKind = spec.specialKind ?? 'normal';
     const { arenaRect, scale } = this.layout;
     const { dropSpeed, bottomDamage } = this.getTierParams();
-    const topic = this.workplaceTopics[this.currentTopicIndex];
+    const topic = this.getActiveTopic();
     const inFridayLate = Boolean(topic?.fridayRush && this.elapsedSec >= 30);
 
     // 周五五点半 rule: second half speeds up 1.25x AND doubles punctuation drops!
@@ -1094,7 +1156,23 @@ export class GameCore {
         this.emitRing(bx, by, Math.random() < 0.5 ? '#00F5D4' : '#FF2A85', 52 * this.layout.scale);
       }
       if (this.shieldBreakTimer <= 0) {
-        if (this.timeLeft <= 0) {
+        if (this.isTutorialMatch) {
+          this.meta.tutorialDone = true;
+          this.meta.easyTutorialDone = true;
+          this.saveMeta();
+          this.clearMatchEntities();
+          this.isTutorialMatch = false;
+          this.tutorialStep = 0;
+          this.overdriveTimer = 0;
+          this.rebelEnergy = 0;
+          this.shieldBreakTimer = 0;
+          this.bossMood = 'angry';
+          this.bossQuote = BOSS_DISPATCH_QUOTES[0];
+          this.state = 'LOBBY';
+          this.syncBgm();
+          this.bridge.playSound('unlock');
+          this.showToast('入职特训通关！已解锁全部话题与三档难度！', '#10B981', 3.4, 'sparkle');
+        } else if (this.timeLeft <= 0) {
           this.startBossBlowout();
         } else {
           this.advanceBossWave();
@@ -1413,7 +1491,7 @@ export class GameCore {
 
   private addRebelEnergy(amount: number): void {
     if (this.overdriveTimer > 0) return;
-    const topic = this.workplaceTopics[this.currentTopicIndex];
+    const topic = this.getActiveTopic();
     const mult = topic?.fridayRush && this.elapsedSec >= 30 ? 1.35 : 1.0;
     this.rebelEnergy = Math.min(100, this.rebelEnergy + Math.round(amount * mult));
     if (this.rebelEnergy >= 100) {
@@ -1588,7 +1666,7 @@ export class GameCore {
     this.emitParticles(cx, cy, tok.specialFunc === 'freeze' ? '#38BDF8' : '#D69F68', 7, 'spark');
 
     // 甩锅现场 Topic Rule: slicing pronouns awards bonus score & rebel energy!
-    const activeTopic = this.workplaceTopics[this.currentTopicIndex];
+    const activeTopic = this.getActiveTopic();
     if (activeTopic?.slicePronounBonus && PRONOUN_CHARS.has(tok.text) && this.tutorialStep === 0) {
       this.score += 50;
       this.addRebelEnergy(8);
@@ -1848,6 +1926,11 @@ export class GameCore {
     }
 
     const wasTutorial = this.tutorialStep > 0;
+    if (this.isTutorialMatch && this.tutorialStep > 0 && this.tutorialStep < 3) {
+      this.showToast('请先按上方引导划切废字，并凑齐「主+动+标」再甩回去！', '#0EA5E9', 2.0);
+      this.bridge.playSound('tap');
+      return;
+    }
     const comboMatch = evaluateSentenceCombo(this.sentenceSlots, wasTutorial);
     const wordCount = filled.filter((t) => !t.isPunct).length;
     if (wordCount === 0) {
@@ -1898,7 +1981,7 @@ export class GameCore {
     if (hitWeakness) {
       rawDmg = Math.round(rawDmg * (isFormedCombo ? 1.65 : 1.25));
     }
-    const topic = this.workplaceTopics[this.currentTopicIndex];
+    const topic = this.getActiveTopic();
     if (topic?.goldRule && keywordCount > 0) {
       rawDmg = Math.round(rawDmg * (1.14 + Math.min(0.24, keywordCount * 0.08)));
     }
@@ -1914,7 +1997,10 @@ export class GameCore {
     this.comboCount += 1;
     this.maxCombo = Math.max(this.maxCombo, this.comboCount);
     const comboMult = 1 + Math.min(0.6, (this.comboCount - 1) * 0.12);
-    const finalDmg = Math.round(rawDmg * comboMult);
+    let finalDmg = Math.round(rawDmg * comboMult);
+    if (wasTutorial && this.isTutorialMatch) {
+      finalDmg = Math.max(finalDmg, this.bossShield);
+    }
     const isBigPoster = isFormedCombo || hitWeakness || inOverdrive || finalDmg >= 75;
     const isCrit = isBigPoster || (isFormedCombo && (filled.length >= 3 || keywordCount >= 1));
 
@@ -1943,10 +2029,11 @@ export class GameCore {
 
     if (wasTutorial) {
       this.tutorialStep = 0;
+      this.meta.tutorialDone = true;
       this.meta.easyTutorialDone = true;
       this.saveMeta();
       this.spawnTimer = 2.2;
-      this.showToast('教学通关！记住「主+动+标 / 标+主+动」戳弱点破盾！', '#10B981', 3.4, 'sparkle');
+      this.showToast('干得漂亮！一击破盾，即将解锁话题模式！', '#10B981', 2.4, 'sparkle');
     }
 
     // Clear slots cleanly
@@ -2000,7 +2087,7 @@ export class GameCore {
       this.deskShakeTimer = 0.55;
     }
 
-    const activeTopic = this.workplaceTopics[this.currentTopicIndex];
+    const activeTopic = this.getActiveTopic();
     if (activeTopic?.stopOnCounter && this.banners.length > 0) {
       // 夺命连环催: pause active falling banners for 0.8s after any successful counter hit
       for (const b of this.banners) {
@@ -2065,7 +2152,7 @@ export class GameCore {
         this.bridge.playSound('heal');
         this.spawnCallout(
           this.layout.enduranceRect.x + this.layout.enduranceRect.w * 0.5,
-          this.layout.enduranceRect.y + this.layout.enduranceRect.h + 12 * scale,
+          this.layout.enduranceRect.y - 16 * scale,
           `+${combo.healEndurance} 忍耐度`,
           '摆烂回血 · 全场降速',
           '#4ADE80',

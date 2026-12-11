@@ -509,6 +509,7 @@ export interface LayoutMetrics {
   safeTop: number;
   isWideDesktop: boolean;
   topZoneRect: Rect;
+  bossShieldBarRect: Rect;
   enduranceRect: Rect;
   energyRect: Rect;
   bossRect: Rect;

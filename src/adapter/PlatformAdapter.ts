@@ -15,15 +15,6 @@ export interface CanvasInfo {
   dpr: number;
 }
 
-export interface PlatformImage {
-  src: string;
-  width: number;
-  height: number;
-  complete: boolean;
-  onload: (() => void) | null;
-  onerror: (() => void) | null;
-}
-
 export type TouchHandler = (point: TouchPoint) => void;
 export type ResizeHandler = (info: CanvasInfo) => void;
 export type KeyHandler = (key: string) => void;
@@ -173,10 +164,6 @@ export class PlatformAdapter {
 
   public cancelFrame(frameId: number): void {
     window.cancelAnimationFrame(frameId);
-  }
-
-  public createImage(): PlatformImage {
-    return new window.Image() as unknown as PlatformImage;
   }
 
   public now(): number {

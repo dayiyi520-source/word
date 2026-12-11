@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { PlatformAdapter } from './adapter/PlatformAdapter';
 import { CanvasRenderer } from './engine/CanvasRenderer';
-import { ResourceManager } from './engine/ResourceManager';
 import { GameCore } from './game/GameCore';
 
 export default function App() {
@@ -12,7 +11,6 @@ export default function App() {
     if (!canvas) return;
 
     const adapter = new PlatformAdapter(canvas);
-    const resources = new ResourceManager(adapter);
     const { width, height } = adapter.getCanvas();
 
     const core = new GameCore(
@@ -42,9 +40,7 @@ export default function App() {
     const offBlur = adapter.onBlur(() => core.onWindowBlur());
     const offWheel = adapter.onWheel((deltaY) => core.handleWheel(deltaY));
 
-    resources
-      .preloadAll((progress) => core.setLoadingProgress(progress))
-      .then(() => core.onAssetsReady());
+    core.onAssetsReady();
 
     let rafId = 0;
     let lastTime = adapter.now();
@@ -55,7 +51,7 @@ export default function App() {
 
       core.update(rawDt);
       const { ctx } = adapter.getCanvas();
-      renderer.render(ctx, core, resources);
+      renderer.render(ctx, core);
 
       rafId = adapter.requestFrame(tick);
     };
