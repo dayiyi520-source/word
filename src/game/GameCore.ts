@@ -1064,7 +1064,7 @@ export class GameCore {
         this.spawnCallout(
           acx,
           acy,
-          this.tutorialStep > 0 ? '轻松教学！' : '开撕！！',
+          this.tutorialStep > 0 ? '新手教学！' : '开撕！！',
           this.tutorialStep > 0 ? '3步学会拆词破盾' : '反击老板正式开始',
           '#00F5D4',
           true,

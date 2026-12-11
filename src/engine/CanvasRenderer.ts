@@ -4688,7 +4688,7 @@ export class CanvasRenderer {
       ctx.fillText(ln, topicRect.x + 16 * scale, topicRect.y + (topicLines.length === 1 ? 50 : 44 + idx * 15) * scale);
     });
 
-    // 6. Difficulty Mechanical Keycap Selector (轻松 / 标准 / 地狱)
+    // 6. Difficulty Mechanical Keycap Selector (新手 / 标准 / 地狱)
     const diffLabelY = topicRect.y + topicRect.h + (compact ? 14 : 18) * scale;
     this.drawVectorIcon(ctx, 'bolt', contentX + 7 * scale, diffLabelY, 6 * scale, '#FACC15', '#FFFFFF');
     ctx.fillStyle = '#F8FAFC';
@@ -4724,7 +4724,7 @@ export class CanvasRenderer {
     }
 
     const diffs: { id: 'easy' | 'normal' | 'hell'; label: string; desc: string; accent: string }[] = [
-      { id: 'easy', label: '轻松', desc: '0.75x · 含引导', accent: '#10B981' },
+      { id: 'easy', label: '新手', desc: '0.75x · 含引导', accent: '#10B981' },
       { id: 'normal', label: '标准', desc: '基准原汁原味', accent: '#F59E0B' },
       { id: 'hell', label: '地狱', desc: '1.3x 极速高压', accent: '#FF2A85' },
     ];
