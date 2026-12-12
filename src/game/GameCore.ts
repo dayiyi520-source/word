@@ -59,6 +59,7 @@ interface StoredMeta {
   muted: boolean;
   tutorialDone?: boolean;
   easyTutorialDone?: boolean;
+  quoteWall?: FiredQuoteRecord[];
 }
 
 interface PointerSession {
@@ -189,6 +190,9 @@ export class GameCore {
   public particles: Particle[] = [];
   public callouts: FloatingCallout[] = [];
   public cameraShake = 0;
+  public hitStopTimer = 0;
+  public hitStopType: 'weakness' | 'big_poster' | 'combo' | 'none' = 'none';
+  public hitStopPos: { x: number; y: number } | null = null;
   private lastShredSoundTime = -1;
 
   // Lightweight non-blocking toast
@@ -266,13 +270,20 @@ export class GameCore {
     this.meta = {
       bestScore: typeof saved.bestScore === 'number' ? saved.bestScore : 0,
       muted: Boolean(saved.muted),
-      tutorialDone: false,
-      easyTutorialDone: false,
+      tutorialDone: Boolean(saved.tutorialDone),
+      easyTutorialDone: Boolean(saved.easyTutorialDone),
+      quoteWall: Array.isArray(saved.quoteWall) ? saved.quoteWall : [],
     };
     this.bridge.setMuted(this.meta.muted);
     this.initDailyTopicHook();
     this.currentTopicIndex = Math.floor(Math.random() * this.workplaceTopics.length);
     this.layout = this.computeLayout(width, height);
+  }
+
+  public showQuoteWallModal = false;
+  public toggleQuoteWall(): void {
+    this.showQuoteWallModal = !this.showQuoteWallModal;
+    this.bridge.playSound('tap');
   }
 
   private initDailyTopicHook(): void {
@@ -592,13 +603,13 @@ export class GameCore {
     }
 
     const remainingBotH = bottomZoneRect.y + bottomZoneRect.h - (sentenceFrameRect.y + sentenceFrameRect.h);
-    const fireBtnH = Math.round(Math.min(48 * scale, remainingBotH - Math.round(12 * scale)));
-    const fireBtnW = Math.round(stageW * 0.58);
+    const fireBtnH = Math.round(Math.min(52 * scale, remainingBotH - Math.round(8 * scale)));
+    const fireBtnW = Math.round(Math.min(stageW - botPadX * 2, 296 * scale));
     const fireBtnRect: Rect = {
       x: Math.round(stageX + stageW * 0.5 - fireBtnW * 0.5),
-      y: sentenceFrameRect.y + sentenceFrameRect.h + Math.round((remainingBotH - Math.max(40, fireBtnH)) * 0.42),
+      y: sentenceFrameRect.y + sentenceFrameRect.h + Math.round((remainingBotH - Math.max(46, fireBtnH)) * 0.5),
       w: fireBtnW,
-      h: Math.max(40, fireBtnH),
+      h: Math.max(46, fireBtnH),
     };
 
     return {
@@ -731,6 +742,21 @@ export class GameCore {
     this.bridge.playSound('heal');
     this.showToast('加班续命成功！忍耐度恢复至 55%', '#16A34A', 2.8, 'coffee');
     this.syncBgm();
+  }
+
+  public exportSnapshotCard(crop?: Rect, filename = '工位反杀战报.png'): void {
+    const dataUrl = this.bridge.exportSnapshot(crop);
+    if (dataUrl) {
+      const ok = this.bridge.downloadSnapshot(dataUrl, filename);
+      if (ok) {
+        this.bridge.playSound('unlock');
+        this.showToast('反杀战报卡已生成保存！', '#10B981', 2.5, 'sparkle');
+      } else {
+        this.showToast('战报卡下载失败', '#F87171', 2.0);
+      }
+    } else {
+      this.showToast('生成战报截图失败', '#F87171', 2.0);
+    }
   }
 
   private pickRandomBossQuote(pool: string[], exclude?: string): string {
@@ -1073,6 +1099,13 @@ export class GameCore {
     }
 
     this.totalTime += dt;
+
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      // Freeze falling banners and projectiles during hitstop for comic impact
+      if (this.toastTimer > 0) this.toastTimer = Math.max(0, this.toastTimer - dt);
+      return;
+    }
 
     if (this.toastTimer > 0) this.toastTimer = Math.max(0, this.toastTimer - dt);
     if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - dt * 26);
@@ -2118,6 +2151,11 @@ export class GameCore {
     this.cameraShake = Math.max(this.cameraShake, shake);
     this.deskShakeTimer = Math.max(this.deskShakeTimer, p.isBigPoster ? 0.58 : 0.24);
     this.cyberGlitchTimer = Math.max(this.cyberGlitchTimer, p.isBigPoster ? 0.48 : 0.24);
+    if (p.hitWeakness || p.isBigPoster || combo) {
+      this.hitStopTimer = 0.15;
+      this.hitStopType = p.hitWeakness ? 'weakness' : p.isBigPoster ? 'big_poster' : 'combo';
+      this.hitStopPos = { x: p.targetX, y: p.targetY };
+    }
     this.bridge.playSound('shield_block');
     this.bridge.vibrate(p.isBigPoster || p.isCrit ? 'heavy' : 'light');
 
@@ -2253,8 +2291,18 @@ export class GameCore {
     const isNewBest = this.score > this.meta.bestScore;
     if (isNewBest) {
       this.meta.bestScore = this.score;
-      this.saveMeta();
     }
+    if (this.firedQuotesLog.length > 0) {
+      if (!this.meta.quoteWall) this.meta.quoteWall = [];
+      for (const q of this.firedQuotesLog) {
+        this.meta.quoteWall.push(q);
+      }
+      this.meta.quoteWall.sort((a, b) => b.damage - a.damage);
+      if (this.meta.quoteWall.length > 30) {
+        this.meta.quoteWall = this.meta.quoteWall.slice(0, 30);
+      }
+    }
+    this.saveMeta();
 
     const timeSurvived = Math.round(this.elapsedSec);
     let rankTitle = '清醒打工人';
