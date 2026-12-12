@@ -1,0 +1,29 @@
+{
+  "description": "《字面意思》微信小游戏工程配置",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "folder",
+        "value": "node_modules"
+      }
+    ]
+  },
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "newFeature": true,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "compileType": "game",
+  "libVersion": "3.6.0",
+  "appid": "touristappid",
+  "projectname": "literal-meaning-minigame",
+  "condition": {}
+}

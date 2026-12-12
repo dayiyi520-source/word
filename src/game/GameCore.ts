@@ -1,20 +1,29 @@
 import { BgmTrack, SoundName } from '../engine/AudioSynth';
 import {
+  BOSS_ARCHETYPES,
   BOSS_DISPATCH_QUOTES,
   BOSS_HIT_QUOTES,
   BOSS_WAVES,
   MENTION_ALL_SENTENCES,
   RECALL_BOMB_SENTENCES,
+  TUTORIAL_SENTENCE,
+  WEAKNESS_BLUFF_QUOTES,
+  WEAKNESS_TELL_QUOTES,
   WORKPLACE_LONG_SENTENCES,
   checkShieldWeakness,
   classifyCharPos,
   classifyTokenFunc,
+  evaluateCompoundResonance,
   evaluateSentenceCombo,
+  getWeaknessApproachShort,
+  mapComboToWeaknessKind,
 } from './LexiconData';
 import {
   BannerSpecialKind,
   BannerToken,
   BossMood,
+  BossVisualId,
+  BossWaveSpec,
   DynamicComboMatch,
   FiredQuoteRecord,
   FloatingCallout,
@@ -25,13 +34,17 @@ import {
   Particle,
   Projectile,
   Rect,
+  RivalReportRecord,
   SentenceBanner,
+  SentenceLengthTier,
   SettlementSummary,
   ShieldWeaknessKind,
   SlashFlash,
   SlashTrailPoint,
   SlotTile,
   SplitScrap,
+  SyntaxRuleMode,
+  TopicId,
   VectorIconKind,
 } from './types';
 
@@ -46,6 +59,10 @@ export interface PlatformBridge {
   vibrate: (level?: 'light' | 'medium' | 'heavy') => void;
   exportSnapshot: (crop?: Rect) => string | null;
   downloadSnapshot: (dataUrl: string, filename?: string) => boolean;
+  setupShareConfig?: (title: string, imageUrl?: string) => void;
+  copyText?: (text: string) => Promise<boolean>;
+  readClipboardText?: () => Promise<string | null>;
+  getSafeAreaInsets?: () => { top: number; bottom: number; left: number; right: number };
 }
 
 export interface UIButton {
@@ -59,7 +76,16 @@ interface StoredMeta {
   muted: boolean;
   tutorialDone?: boolean;
   easyTutorialDone?: boolean;
+  easyCleared?: boolean;
+  normalCleared?: boolean;
+  hardCleared?: boolean;
   quoteWall?: FiredQuoteRecord[];
+  rivalReports?: RivalReportRecord[];
+  dailyBestDate?: string;
+  dailyBestScore?: number;
+  dailyCleared?: boolean;
+  dailyStreak?: number;
+  lastDailyClearedDate?: string;
 }
 
 interface PointerSession {
@@ -79,6 +105,11 @@ const SLOT_COUNT = 5;
 const MAX_ACTIVE_BANNERS = 3;
 const SLICE_THRESHOLD_PX = 10;
 const PRONOUN_CHARS = new Set(['你', '我', '他', '她', '大', '家', '谁', '们']);
+const MAX_PARTICLES = 96;
+const MAX_SCRAPS = 28;
+const MAX_CALLOUTS = 8;
+const MAX_SLASH_FLASHES = 16;
+const MAX_SLASH_TRAIL = 18;
 
 function pointInRect(x: number, y: number, r: Rect, pad = 0): boolean {
   return x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
@@ -114,6 +145,25 @@ function segmentIntersectsRect(
   return false;
 }
 
+function hashSeedStr(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export class GameCore {
   public bridge: PlatformBridge;
   public layout: LayoutMetrics;
@@ -128,10 +178,13 @@ export class GameCore {
   public enduranceHitFlash = 0;
 
   public bossWaveIndex = 0;
+  public targetBossCount = 3;
+  public bossVisualId: BossVisualId = BOSS_WAVES[0].visualId;
   public bossName = BOSS_WAVES[0].bossName;
   public bossStatusHint = BOSS_WAVES[0].statusHint;
   public bossWeaknessKind: ShieldWeaknessKind = BOSS_WAVES[0].weaknessKind;
   public bossWeaknessTag = BOSS_WAVES[0].weaknessTag;
+  public bossQuotePool: string[] = BOSS_DISPATCH_QUOTES;
   public bossQuote = BOSS_DISPATCH_QUOTES[0];
   public bossShield = BOSS_WAVES[0].maxShield;
   public bossMaxShield = BOSS_WAVES[0].maxShield;
@@ -142,6 +195,7 @@ export class GameCore {
   public cyberGlitchTimer = 0;
   public bossMood: BossMood = 'angry';
 
+  public matchDurationSec = MATCH_DURATION_SEC;
   public timeLeft = MATCH_DURATION_SEC;
   public elapsedSec = 0;
   public difficultyTier = 1;
@@ -151,6 +205,7 @@ export class GameCore {
   public comboCount = 0;
   public maxCombo = 0;
   public reviveUsed = false;
+  private matchBossQueue: BossWaveSpec[] = [...BOSS_WAVES];
 
   // Rebel Energy & 3s Overdrive ("摸鱼爆发态")
   public rebelEnergy = 0;
@@ -177,9 +232,17 @@ export class GameCore {
   private bannersSinceGold = 0;
   private firedQuotesLog: FiredQuoteRecord[] = [];
 
-  // Bottom Zone: 5-slot Counter-Sentence Tray & live Dynamic Word-Order Combo
+  // Bottom Zone: Counter-Sentence Tray & live Dynamic Word-Order Combo
   public sentenceSlots: (SlotTile | null)[] = [null, null, null, null, null];
+  public activeSlotCount = 5;
+  public lockedSlotIndex = -1;
+  public lockedSlotShakeTimer = 0;
+  public bossWeaknessRevealed = true;
+  public probedMissWeaknesses: ShieldWeaknessKind[] = [];
+  public syntaxRuleMode: SyntaxRuleMode = 'normal_three';
+  public activeResonanceLabels: string[] = [];
   public activeComboMatch: DynamicComboMatch | null = null;
+  private dailyDeckGen = 0;
 
   // Effects, Trails & Feedback
   public slashTrail: SlashTrailPoint[] = [];
@@ -216,41 +279,58 @@ export class GameCore {
   private currentBgm: BgmTrack = 'silent';
   private currentBgmMuffled = false;
 
-  // Home / Lobby configuration options + Daily Topic hook
+  // Home / Lobby configuration options + Daily Fixed Topic default
   public difficulty: 'easy' | 'normal' | 'hell' = 'normal';
-  public topicMode: 'random' | 'daily' = 'random';
+  public topicMode: 'random' | 'daily' = 'daily';
   public dailyDateKey = '';
   public dailyTopicIndex = 0;
   public currentTopicIndex = 0;
+  public lobbyQuoteIndex = 0;
+  public lobbyQuoteTimer = 0;
+  public lobbyQuotePop = 0;
   public workplaceTopics: {
-    id: string;
+    id: TopicId;
     title: string;
     subtitle: string;
+    bossVisualId: BossVisualId;
+    minDifficulty: 'easy' | 'normal' | 'hell';
     dropMult: number;
     goldRule?: boolean;
     stopOnCounter?: boolean;
     slicePronounBonus?: boolean;
     retortBoost?: boolean;
     fridayRush?: boolean;
+    maxEnduranceCap?: number;
+    shieldDmgMult?: number;
+    weaknessBoost?: number;
+    extraEnergyOnCounter?: number;
+    isSeasonal?: boolean;
+    seasonalTag?: string;
   }[] = [
     {
       id: 'pie',
       title: '画饼大会',
-      subtitle: '金色词块出现率暴涨 · 摘金词伤高更易爆击',
+      subtitle: '金词暴涨 · 摘金词伤高易爆击 · 三档全开',
+      bossVisualId: 'director_pie',
+      minDifficulty: 'easy',
       goldRule: true,
       dropMult: 1.0,
     },
     {
       id: 'rush',
       title: '夺命连环催',
-      subtitle: '催命消息更快 · 但反击命中后全场停顿 0.8s',
+      subtitle: '消息更快 · 反击命中后全场停顿 0.8s',
+      bossVisualId: 'supervisor_cui',
+      minDifficulty: 'normal',
       stopOnCounter: true,
-      dropMult: 1.12,
+      dropMult: 1.1,
     },
     {
       id: 'blame',
       title: '甩锅现场',
-      subtitle: '划切代词(你/我/他/大家)额外+50分+8能量 · 反问更猛',
+      subtitle: '划切代词(你/我/他/大家)+50分+8能量 · 反问更猛',
+      bossVisualId: 'vp_blame',
+      minDifficulty: 'normal',
       slicePronounBonus: true,
       retortBoost: true,
       dropMult: 1.0,
@@ -258,9 +338,21 @@ export class GameCore {
     {
       id: 'friday',
       title: '周五五点半',
-      subtitle: '后半程加速 1.25x，但标点掉落翻倍！狂切下班',
+      subtitle: '后半程加速 1.25x · 标点掉落翻倍（困难限定）',
+      bossVisualId: 'ceo_friday',
+      minDifficulty: 'hell',
       fridayRush: true,
       dropMult: 1.0,
+    },
+    {
+      id: 'layoff',
+      title: '裁员谈话',
+      subtitle: '忍耐上限75% · 但破盾伤害翻倍×1.6（困难限定）',
+      bossVisualId: 'hr_layoff',
+      minDifficulty: 'hell',
+      maxEnduranceCap: 75,
+      shieldDmgMult: 1.6,
+      dropMult: 1.04,
     },
   ];
 
@@ -272,31 +364,437 @@ export class GameCore {
       muted: Boolean(saved.muted),
       tutorialDone: Boolean(saved.tutorialDone),
       easyTutorialDone: Boolean(saved.easyTutorialDone),
-      quoteWall: Array.isArray(saved.quoteWall) ? saved.quoteWall : [],
+      easyCleared: Boolean(saved.easyCleared),
+      normalCleared: Boolean(saved.normalCleared),
+      hardCleared: Boolean(saved.hardCleared),
+      quoteWall: Array.isArray(saved.quoteWall)
+        ? saved.quoteWall.map((q, idx) => ({
+            ...q,
+            id: q.id ?? `legacy_${idx}_${q.text}`,
+            createdAt: q.createdAt ?? 0,
+          }))
+        : [],
+      rivalReports: Array.isArray(saved.rivalReports) ? saved.rivalReports.slice(0, 10) : [],
+      dailyBestDate: typeof saved.dailyBestDate === 'string' ? saved.dailyBestDate : '',
+      dailyBestScore: typeof saved.dailyBestScore === 'number' ? saved.dailyBestScore : 0,
+      dailyCleared: Boolean(saved.dailyCleared),
+      dailyStreak: typeof saved.dailyStreak === 'number' ? saved.dailyStreak : 0,
+      lastDailyClearedDate: typeof saved.lastDailyClearedDate === 'string' ? saved.lastDailyClearedDate : '',
     };
     this.bridge.setMuted(this.meta.muted);
     this.initDailyTopicHook();
-    this.currentTopicIndex = Math.floor(Math.random() * this.workplaceTopics.length);
+    this.topicMode = 'daily';
+    this.currentTopicIndex = this.dailyTopicIndex;
+    this.lobbyQuoteIndex = Math.floor(Math.random() * 4);
     this.layout = this.computeLayout(width, height);
   }
 
   public showQuoteWallModal = false;
-  public toggleQuoteWall(): void {
+  public quoteWallSort: 'damage' | 'recent' | 'rivals' = 'damage';
+  public quoteWallPage = 0;
+  public selectedPosterQuote: FiredQuoteRecord | null = null;
+
+  public toggleQuoteWall(initialTab?: 'damage' | 'recent' | 'rivals'): void {
     this.showQuoteWallModal = !this.showQuoteWallModal;
+    if (!this.showQuoteWallModal) {
+      this.selectedPosterQuote = null;
+    } else {
+      if (initialTab) {
+        this.quoteWallSort = initialTab;
+      }
+      this.quoteWallPage = 0;
+    }
     this.bridge.playSound('tap');
+  }
+
+  public setQuoteWallSort(mode: 'damage' | 'recent' | 'rivals'): void {
+    if (this.quoteWallSort === mode) return;
+    this.quoteWallSort = mode;
+    this.quoteWallPage = 0;
+    this.bridge.playSound('tap');
+  }
+
+  public setQuoteWallPage(delta: number, pageSize = 4): void {
+    const total =
+      this.quoteWallSort === 'rivals'
+        ? this.meta.rivalReports?.length ?? 0
+        : this.meta.quoteWall?.length ?? 0;
+    const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
+    const next = Math.max(0, Math.min(maxPage, this.quoteWallPage + delta));
+    if (next !== this.quoteWallPage) {
+      this.quoteWallPage = next;
+      this.bridge.playSound('tap');
+    }
+  }
+
+  public getSortedQuoteWall(): FiredQuoteRecord[] {
+    const list = [...(this.meta.quoteWall ?? [])];
+    list.sort((a, b) => {
+      const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+      if (pinDiff !== 0) return pinDiff;
+      if (this.quoteWallSort === 'recent') {
+        const timeDiff = (b.createdAt ?? 0) - (a.createdAt ?? 0);
+        if (timeDiff !== 0) return timeDiff;
+      }
+      return b.damage - a.damage;
+    });
+    return list;
+  }
+
+  public toggleQuotePin(target: FiredQuoteRecord): void {
+    const wall = this.meta.quoteWall ?? [];
+    const found = wall.find((q) => (target.id ? q.id === target.id : q === target));
+    if (!found) return;
+    found.pinned = !found.pinned;
+    this.saveMeta();
+    this.bridge.playSound(found.pinned ? 'unlock' : 'tap');
+    this.showToast(
+      found.pinned ? '已置顶收藏到语录墙顶部！' : '已取消置顶收藏',
+      found.pinned ? '#FDE047' : '#94A3B8',
+      1.6,
+      found.pinned ? 'sparkle' : null
+    );
+  }
+
+  public openQuotePoster(target: FiredQuoteRecord): void {
+    this.selectedPosterQuote = target;
+    this.bridge.playSound('tap');
+    const bossTag = target.bossName ?? '老板';
+    this.bridge.setupShareConfig?.(`工位反杀实录：今天我用『${target.text}』把${bossTag}当场噎住！`);
+  }
+
+  public closeQuotePoster(): void {
+    this.selectedPosterQuote = null;
+    this.bridge.playSound('tap');
+  }
+
+  public getLobbyBossDisplay(): { visualId: BossVisualId; bossName: string; quote: string } {
+    const topic = this.workplaceTopics[this.currentTopicIndex] ?? this.workplaceTopics[0];
+    const archetype = BOSS_ARCHETYPES[topic.bossVisualId] ?? BOSS_ARCHETYPES.supervisor_cui;
+    const quotes = archetype.quotes;
+    const quote = quotes[this.lobbyQuoteIndex % quotes.length] ?? BOSS_DISPATCH_QUOTES[0];
+    return {
+      visualId: archetype.visualId,
+      bossName: archetype.bossName,
+      quote,
+    };
+  }
+
+  private rotateLobbyQuote(): void {
+    const quotesLen = 4;
+    const nextOffset = 1 + Math.floor(Math.random() * (quotesLen - 1));
+    this.lobbyQuoteIndex = (this.lobbyQuoteIndex + nextOffset) % quotesLen;
+    this.lobbyQuoteTimer = 0;
+    this.lobbyQuotePop = 1.0;
+  }
+
+  private getPreviousDateKey(dateKey: string): string {
+    const parts = dateKey.split('-').map((n) => Number(n));
+    if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return '';
+    const dt = new Date(parts[0], parts[1] - 1, parts[2] - 1);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  public getActiveDailyStreak(): number {
+    const last = this.meta.lastDailyClearedDate ?? '';
+    if (!last) return 0;
+    const prev = this.getPreviousDateKey(this.dailyDateKey);
+    if (last === this.dailyDateKey || last === prev) {
+      return Math.max(0, this.meta.dailyStreak ?? 0);
+    }
+    return 0;
+  }
+
+  public getStreakHonorBadge(): { title: string; desc: string; color: string } {
+    const streak = this.getActiveDailyStreak();
+    if (streak >= 14) return { title: '反骨永动机', desc: '连续14天准时反杀', color: '#F43F5E' };
+    if (streak >= 7) return { title: '抗压大宗师', desc: '连续7天击破派活', color: '#FACC15' };
+    if (streak >= 3) return { title: '反卷急先锋', desc: '连续3天打卡同题', color: '#38BDF8' };
+    if (streak >= 1) return { title: '初露反骨', desc: '今日已完成同题挑战', color: '#34D399' };
+    return { title: '今日待挑战', desc: '完成今日同题开启连胜', color: '#94A3B8' };
+  }
+
+  public isDifficultyCleared(diff: 'easy' | 'normal' | 'hell'): boolean {
+    if (diff === 'easy') return Boolean(this.meta.easyCleared);
+    if (diff === 'normal') return Boolean(this.meta.normalCleared);
+    return Boolean(this.meta.hardCleared);
+  }
+
+  public getCareerRankTitle(): { title: string; color: string } {
+    if (this.meta.hardCleared || this.meta.bestScore >= 12000) {
+      return { title: '断章大宗师', color: '#F43F5E' };
+    }
+    if (this.meta.normalCleared || this.meta.bestScore >= 6000) {
+      return { title: '职场剪刀手', color: '#FACC15' };
+    }
+    if (this.meta.easyCleared || this.meta.bestScore >= 2500) {
+      return { title: '反卷急先锋', color: '#38BDF8' };
+    }
+    if (this.meta.bestScore >= 800) {
+      return { title: '工位小刺头', color: '#34D399' };
+    }
+    return { title: '入职实习生', color: '#94A3B8' };
+  }
+
+  public copyBattleReportCode(): void {
+    const code = this.settlement?.battleReportCode;
+    if (!code) return;
+    if (!this.bridge.copyText) {
+      this.bridge.playSound('tap');
+      this.showToast('当前环境暂不支持自动复制', '#F59E0B', 2.0);
+      return;
+    }
+    void this.bridge.copyText(code).then((ok) => {
+      if (ok) {
+        this.bridge.playSound('unlock');
+        this.showToast('战绩口令已复制！快发给同事对暗号', '#10B981', 2.6, 'sparkle');
+      } else {
+        this.bridge.playSound('tap');
+        this.showToast('复制失败，可先保存战报海报分享', '#F59E0B', 2.2);
+      }
+    });
+  }
+
+  public parseBattleReportCode(raw: string): RivalReportRecord | null {
+    const trimmed = raw.trim();
+    const match = trimmed.match(
+      /【字面意思\|([^】]+)】\s*([^\s(]+)\(([^)]+)\)\s*(\d+)分\[(SSS|S|A|B)\]·破(\d+)盾(?:·连胜(\d+)天)?(?:·最佳金句「([^」]+)」)?(?:\s*·\s*段位\[([^\]]+)\])?/
+    );
+    if (!match) return null;
+    const [, modeLabel, topicTitle, difficultyLabel, scoreStr, grade, shieldsStr, streakStr, bestQuote, careerRankTitle] =
+      match;
+    const score = Number(scoreStr);
+    const shieldsBroken = Number(shieldsStr);
+    if (!Number.isFinite(score) || !Number.isFinite(shieldsBroken)) return null;
+    return {
+      id: `rival_${Date.now()}_${score}`,
+      rawCode: trimmed,
+      modeLabel: modeLabel.trim(),
+      topicTitle: topicTitle.trim(),
+      difficultyLabel: difficultyLabel.trim(),
+      score,
+      grade: grade as RivalReportRecord['grade'],
+      shieldsBroken,
+      dailyStreak: streakStr ? Number(streakStr) : undefined,
+      bestQuote: bestQuote?.trim() || undefined,
+      careerRankTitle: careerRankTitle?.trim() || undefined,
+      importedAt: Date.now(),
+    };
+  }
+
+  public getComparableSelfScore(r: RivalReportRecord): number {
+    const isTodayRival =
+      r.modeLabel.includes('今日同题') &&
+      (this.dailyDateKey ? r.modeLabel.includes(this.dailyDateKey.slice(5)) : true);
+    if (isTodayRival && (this.meta.dailyBestScore ?? 0) > 0) {
+      return this.meta.dailyBestScore ?? 0;
+    }
+    return this.meta.bestScore;
+  }
+
+  public importRivalBattleCode(): void {
+    if (!this.bridge.readClipboardText) {
+      this.bridge.playSound('tap');
+      this.showToast('当前环境暂不支持自动读取剪贴板', '#F59E0B', 2.2);
+      return;
+    }
+    void this.bridge.readClipboardText().then((raw) => {
+      if (!raw) {
+        this.bridge.playSound('tap');
+        this.showToast('未读到剪贴板口令：请先复制同事战报后再点比一比', '#F59E0B', 2.6);
+        return;
+      }
+      const parsed = this.parseBattleReportCode(raw);
+      if (!parsed) {
+        this.bridge.playSound('tap');
+        this.showToast('剪贴板内容不是《字面意思》战绩口令，请检查格式', '#F43F5E', 2.4);
+        return;
+      }
+      const prev = this.meta.rivalReports ?? [];
+      const filtered = prev.filter((item) => item.rawCode !== parsed.rawCode);
+      this.meta.rivalReports = [parsed, ...filtered].slice(0, 10);
+      this.saveMeta();
+      this.quoteWallSort = 'rivals';
+      this.quoteWallPage = 0;
+      const myScore = this.getComparableSelfScore(parsed);
+      const diff = myScore - parsed.score;
+      this.bridge.playSound('unlock');
+      this.showToast(
+        diff >= 0
+          ? `PK录入成功！${parsed.topicTitle} ${parsed.score}分（你领先 +${diff}分）`
+          : `PK录入成功！对方 ${parsed.score}分（还差 ${Math.abs(diff)}分反超！）`,
+        diff >= 0 ? '#10B981' : '#F43F5E',
+        2.8,
+        diff >= 0 ? 'sparkle' : 'flame'
+      );
+    });
+  }
+
+  public challengeRivalTopic(r: RivalReportRecord): void {
+    const targetDiff: 'easy' | 'normal' | 'hell' =
+      r.difficultyLabel === '轻松' ? 'easy' : r.difficultyLabel === '困难' ? 'hell' : 'normal';
+    if (targetDiff === 'hell' && !this.meta.normalCleared) {
+      this.bridge.playSound('tap');
+      this.showToast('对方战绩为「困难」档，先通关普通解锁困难即可迎战！', '#F43F5E', 2.4, 'shield');
+      return;
+    }
+    if (!this.meta.tutorialDone) {
+      this.meta.tutorialDone = true;
+      this.meta.easyTutorialDone = true;
+      this.saveMeta();
+    }
+    this.difficulty = targetDiff;
+    const topicIdx = this.workplaceTopics.findIndex((tp) => tp.title === r.topicTitle);
+    if (topicIdx >= 0 && this.isTopicAllowedForDifficulty(topicIdx, targetDiff)) {
+      this.currentTopicIndex = topicIdx;
+      this.topicMode =
+        r.modeLabel.includes('今日同题') && topicIdx === this.dailyTopicIndex ? 'daily' : 'random';
+    } else if (this.isTopicAllowedForDifficulty(this.dailyTopicIndex, targetDiff)) {
+      this.currentTopicIndex = this.dailyTopicIndex;
+      this.topicMode = 'daily';
+    } else {
+      this.currentTopicIndex = 0;
+      this.topicMode = 'random';
+    }
+    this.showQuoteWallModal = false;
+    this.selectedPosterQuote = null;
+    this.startNewMatch();
+  }
+
+  private buildBossQuotePool(wave: BossWaveSpec, revealed: boolean): string[] {
+    const base = wave.quotes && wave.quotes.length > 0 ? wave.quotes : BOSS_DISPATCH_QUOTES;
+    if (revealed) return base;
+    const tells = WEAKNESS_TELL_QUOTES[wave.weaknessKind] ?? [];
+    const merged: string[] = [];
+    const maxLen = Math.max(tells.length, base.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (i < tells.length) merged.push(tells[i]);
+      if (i < base.length) merged.push(base[i]);
+    }
+    return merged.length > 0 ? merged : base;
   }
 
   private initDailyTopicHook(): void {
     const now = new Date();
     const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
+    const monthIdx = now.getMonth() + 1;
+    const dayNum = now.getDate();
+    const m = String(monthIdx).padStart(2, '0');
+    const d = String(dayNum).padStart(2, '0');
     this.dailyDateKey = `${y}-${m}-${d}`;
+
+    let metaChanged = false;
+    // Reset daily challenge stats cleanly when calendar day rolls over
+    if (this.meta.dailyBestDate !== this.dailyDateKey) {
+      this.meta.dailyBestDate = this.dailyDateKey;
+      this.meta.dailyBestScore = 0;
+      this.meta.dailyCleared = false;
+      metaChanged = true;
+    }
+    const prevKey = this.getPreviousDateKey(this.dailyDateKey);
+    if (
+      this.meta.lastDailyClearedDate &&
+      this.meta.lastDailyClearedDate !== this.dailyDateKey &&
+      this.meta.lastDailyClearedDate !== prevKey &&
+      (this.meta.dailyStreak ?? 0) > 0
+    ) {
+      this.meta.dailyStreak = 0;
+      metaChanged = true;
+    }
+    if (metaChanged) {
+      this.saveMeta();
+    }
+
+    // Rotate 1 active domestic seasonal topic based on domestic calendar month & day
+    let seasonalDef: {
+      id: TopicId;
+      title: string;
+      subtitle: string;
+      bossVisualId: BossVisualId;
+      minDifficulty: 'easy' | 'normal' | 'hell';
+      dropMult: number;
+      isSeasonal: boolean;
+      seasonalTag: string;
+      weaknessBoost?: number;
+      shieldDmgMult?: number;
+      extraEnergyOnCounter?: number;
+    } = {
+      id: 'kpi_season',
+      title: '绩效大考周',
+      subtitle: '考评高压 · 弱点命中伤害再×1.35',
+      bossVisualId: 'hr_layoff',
+      minDifficulty: 'normal',
+      weaknessBoost: 1.35,
+      dropMult: 1.06,
+      isSeasonal: true,
+      seasonalTag: '国内限定',
+    };
+    if (monthIdx === 5 || monthIdx === 6) {
+      seasonalDef =
+        dayNum <= 15
+          ? {
+              id: 'graduation_job_hunt' as TopicId,
+              title: '毕业季求职',
+              subtitle: '校招内卷 · 反击命中额外+10反骨能量',
+              bossVisualId: 'supervisor_cui' as BossVisualId,
+              minDifficulty: 'normal' as const,
+              extraEnergyOnCounter: 10,
+              dropMult: 1.07,
+              isSeasonal: true,
+              seasonalTag: '国内限定',
+            }
+          : {
+              id: 'mid_year_review' as TopicId,
+              title: '年中述职季',
+              subtitle: 'PPT汇报高压 · 稀有金字暴击加成×1.4',
+              bossVisualId: 'director_pie' as BossVisualId,
+              minDifficulty: 'normal' as const,
+              weaknessBoost: 1.4,
+              dropMult: 1.08,
+              isSeasonal: true,
+              seasonalTag: '国内限定',
+            };
+    } else if (monthIdx === 10 || monthIdx === 11) {
+      seasonalDef = {
+        id: 'eleven_eleven_rush' as TopicId,
+        title: '双十一大促',
+        subtitle: '零点秒杀夜 · 破盾伤害翻倍×1.5',
+        bossVisualId: 'ceo_friday' as BossVisualId,
+        minDifficulty: 'normal' as const,
+        shieldDmgMult: 1.5,
+        dropMult: 1.1,
+        isSeasonal: true,
+        seasonalTag: '国内限定',
+      };
+    } else if (monthIdx === 12 || monthIdx === 1) {
+      seasonalDef = {
+        id: 'annual_bonus_negotiation' as TopicId,
+        title: '年终奖博弈',
+        subtitle: '画饼冲刺期 · 弱点命中伤害再×1.45',
+        bossVisualId: 'director_pie' as BossVisualId,
+        minDifficulty: 'normal' as const,
+        weaknessBoost: 1.45,
+        dropMult: 1.12,
+        isSeasonal: true,
+        seasonalTag: '国内限定',
+      };
+    }
+
+    const baseTopics = this.workplaceTopics.filter((tp) => !tp.isSeasonal);
+    this.workplaceTopics = [...baseTopics, seasonalDef];
+
     let hash = 0;
     for (let i = 0; i < this.dailyDateKey.length; i++) {
       hash = (hash * 31 + this.dailyDateKey.charCodeAt(i)) >>> 0;
     }
-    this.dailyTopicIndex = hash % this.workplaceTopics.length;
+    const normalEligible = this.workplaceTopics
+      .map((tp, idx) => ({ tp, idx }))
+      .filter(({ tp }) => tp.minDifficulty !== 'hell');
+    const chosen = normalEligible[hash % Math.max(1, normalEligible.length)];
+    this.dailyTopicIndex = chosen ? chosen.idx : 0;
   }
 
   private saveMeta(): void {
@@ -329,20 +827,156 @@ export class GameCore {
     this.bossKnockback = 0;
     this.deskShakeTimer = 0;
     this.cyberGlitchTimer = 0;
+    this.probedMissWeaknesses = [];
+    this.selectedPosterQuote = null;
     this.settlement = null;
   }
 
+  public getActiveSlotCount(): number {
+    return this.isTutorialMatch || this.difficulty === 'easy' ? 3 : SLOT_COUNT;
+  }
+
+  public isTopicAllowedForDifficulty(
+    topicIndex: number,
+    diff: 'easy' | 'normal' | 'hell' = this.difficulty
+  ): boolean {
+    const topic = this.workplaceTopics[topicIndex];
+    if (!topic) return false;
+    const rank: Record<'easy' | 'normal' | 'hell', number> = { easy: 0, normal: 1, hell: 2 };
+    return rank[diff] >= rank[topic.minDifficulty];
+  }
+
+  public setDifficulty(nextDiff: 'easy' | 'normal' | 'hell'): void {
+    if (nextDiff === 'hell' && !this.meta.normalCleared) {
+      this.bridge.playSound('tap');
+      this.showToast('需先通关「普通模式」击破3波Boss解锁困难！', '#F43F5E', 2.4, 'shield');
+      return;
+    }
+    this.difficulty = nextDiff;
+    this.activeSlotCount = this.getActiveSlotCount();
+    this.layout = this.computeLayout(this.layout.canvasW, this.layout.canvasH);
+    this.bridge.playSound('tap');
+
+    if (!this.isTopicAllowedForDifficulty(this.currentTopicIndex, nextDiff)) {
+      this.currentTopicIndex = this.isTopicAllowedForDifficulty(this.dailyTopicIndex, nextDiff)
+        ? this.dailyTopicIndex
+        : 0;
+      this.topicMode = this.currentTopicIndex === this.dailyTopicIndex ? 'daily' : 'random';
+      this.rotateLobbyQuote();
+      const topic = this.workplaceTopics[this.currentTopicIndex];
+      const diffName = nextDiff === 'easy' ? '轻松' : nextDiff === 'normal' ? '普通' : '困难';
+      this.showToast(`${diffName}模式已同步话题：${topic.title}`, '#38BDF8', 2.1, 'sparkle');
+    }
+  }
+
+  private getDifficultyConfig(): {
+    durationSec: number;
+    bossCount: number;
+    shieldMult: number;
+    startSpeed: number;
+    endSpeed: number;
+    speedCurveExp: number;
+    startInterval: number;
+    endInterval: number;
+    startDmg: number;
+    endDmg: number;
+    lengthTier: SentenceLengthTier;
+    syntaxRuleMode: SyntaxRuleMode;
+    slotCount: number;
+    allowMentionAll: boolean;
+    allowRecall: boolean;
+    allowGarbled: boolean;
+    weaknessAlwaysVisible: boolean;
+    resetComboOnBottomHit: boolean;
+  } {
+    if (this.difficulty === 'easy') {
+      return {
+        durationSec: 60,
+        bossCount: 2,
+        shieldMult: 0.9,
+        startSpeed: 13.5,
+        endSpeed: 15.5,
+        speedCurveExp: 1.0,
+        startInterval: 4.5,
+        endInterval: 4.1,
+        startDmg: 9,
+        endDmg: 11,
+        lengthTier: 'short',
+        syntaxRuleMode: 'easy_formal',
+        slotCount: 3,
+        allowMentionAll: false,
+        allowRecall: false,
+        allowGarbled: false,
+        weaknessAlwaysVisible: true,
+        resetComboOnBottomHit: false,
+      };
+    }
+    if (this.difficulty === 'hell') {
+      return {
+        durationSec: 80,
+        bossCount: 5,
+        shieldMult: 1.08,
+        startSpeed: 19.5,
+        endSpeed: 43.0,
+        speedCurveExp: 0.96,
+        startInterval: 3.7,
+        endInterval: 1.95,
+        startDmg: 18,
+        endDmg: 27,
+        lengthTier: 'long',
+        syntaxRuleMode: 'hard_all',
+        slotCount: 5,
+        allowMentionAll: true,
+        allowRecall: true,
+        allowGarbled: true,
+        weaknessAlwaysVisible: false,
+        resetComboOnBottomHit: true,
+      };
+    }
+    return {
+      durationSec: 60,
+      bossCount: 3,
+      shieldMult: 1.0,
+      startSpeed: 17.0,
+      endSpeed: 34.5,
+      speedCurveExp: 0.92,
+      startInterval: 4.3,
+      endInterval: 2.6,
+      startDmg: 14,
+      endDmg: 22,
+      lengthTier: 'medium',
+      syntaxRuleMode: 'normal_three',
+      slotCount: 5,
+      allowMentionAll: true,
+      allowRecall: false,
+      allowGarbled: false,
+      weaknessAlwaysVisible: true,
+      resetComboOnBottomHit: true,
+    };
+  }
+
   private getDifficultyShieldMult(): number {
-    return this.difficulty === 'easy' ? 0.85 : this.difficulty === 'hell' ? 1.35 : 1.0;
+    return this.getDifficultyConfig().shieldMult;
   }
 
   public shuffleTopic(): void {
-    if (this.workplaceTopics.length <= 1) return;
+    const allowedIndices = this.workplaceTopics
+      .map((_, i) => i)
+      .filter((i) => this.isTopicAllowedForDifficulty(i, this.difficulty));
+    if (allowedIndices.length <= 1) {
+      this.rotateLobbyQuote();
+      this.bridge.playSound('tap');
+      this.showToast('轻松模式专注「画饼大会」教学 · 切普通可换更多话题', '#38BDF8', 2.2, 'sparkle');
+      return;
+    }
     this.topicMode = 'random';
-    this.currentTopicIndex = (this.currentTopicIndex + 1) % this.workplaceTopics.length;
+    const curPos = allowedIndices.indexOf(this.currentTopicIndex);
+    this.currentTopicIndex = allowedIndices[(curPos + 1) % allowedIndices.length];
+    this.rotateLobbyQuote();
     this.bridge.playSound('tap');
     const topic = this.workplaceTopics[this.currentTopicIndex];
-    this.showToast(`随机话题：${topic.title}`, '#00F5D4', 1.8, 'sparkle');
+    const boss = BOSS_ARCHETYPES[topic.bossVisualId];
+    this.showToast(`练习换题：${topic.title} · ${boss.bossName}登场`, '#00F5D4', 1.9, 'sparkle');
   }
 
   public toggleDailyTopic(): void {
@@ -354,7 +988,10 @@ export class GameCore {
       return;
     }
     this.topicMode = 'daily';
-    this.currentTopicIndex = this.dailyTopicIndex;
+    this.currentTopicIndex = this.isTopicAllowedForDifficulty(this.dailyTopicIndex, this.difficulty)
+      ? this.dailyTopicIndex
+      : 0;
+    this.rotateLobbyQuote();
     const topic = this.workplaceTopics[this.currentTopicIndex];
     this.showToast(`今日固定话题(${this.dailyDateKey.slice(5)})：${topic.title}`, '#10B981', 2.2, 'sparkle');
   }
@@ -364,7 +1001,7 @@ export class GameCore {
     this.meta.easyTutorialDone = true;
     this.saveMeta();
     this.bridge.playSound('unlock');
-    this.showToast('已解锁全部职场话题与三档难度！', '#10B981', 2.4, 'sparkle');
+    this.showToast('已解锁话题模式与轻松 / 普通档！通关普通解锁困难', '#10B981', 2.6, 'sparkle');
   }
 
   public skipTutorial(): void {
@@ -376,6 +1013,10 @@ export class GameCore {
       this.clearMatchEntities();
       this.isTutorialMatch = false;
       this.tutorialStep = 0;
+      this.activeSlotCount = this.getActiveSlotCount();
+      this.lockedSlotIndex = -1;
+      this.bossWeaknessRevealed = true;
+      this.layout = this.computeLayout(this.layout.canvasW, this.layout.canvasH);
       this.overdriveTimer = 0;
       this.rebelEnergy = 0;
       this.shieldBreakTimer = 0;
@@ -384,7 +1025,7 @@ export class GameCore {
       this.bossQuote = BOSS_DISPATCH_QUOTES[0];
       this.state = 'LOBBY';
       this.syncBgm();
-      this.showToast('已跳过新手教学 · 职场话题与三档难度已解锁！', '#38BDF8', 2.6, 'sparkle');
+      this.showToast('已跳过新手教学 · 话题与轻松 / 普通档已解锁！', '#38BDF8', 2.6, 'sparkle');
       return;
     }
     this.tutorialStep = 0;
@@ -399,8 +1040,14 @@ export class GameCore {
 
   public returnToLobby(): void {
     this.clearMatchEntities();
+    this.showQuoteWallModal = false;
+    this.selectedPosterQuote = null;
     this.isTutorialMatch = false;
     this.tutorialStep = 0;
+    this.activeSlotCount = this.getActiveSlotCount();
+    this.lockedSlotIndex = -1;
+    this.bossWeaknessRevealed = true;
+    this.layout = this.computeLayout(this.layout.canvasW, this.layout.canvasH);
     this.overdriveTimer = 0;
     this.rebelEnergy = 0;
     this.shieldBreakTimer = 0;
@@ -492,7 +1139,12 @@ export class GameCore {
     const stage: Rect = { x: stageX, y: stageY, w: stageW, h: stageH };
     const scale = Math.min(Math.max(Math.min(stageW / 390, stageH / 693), 0.72), 1.45);
     const pad = Math.round(10 * scale);
-    const safeTop = isWideDesktop ? Math.round(6 * scale) : Math.round(Math.min(20, stageH * 0.025));
+    const insets = this.bridge.getSafeAreaInsets?.();
+    const insetTop = insets ? Math.min(44, Math.max(0, insets.top)) : 0;
+    const insetBot = insets ? Math.min(34, Math.max(0, insets.bottom)) : 0;
+    const safeTop = isWideDesktop
+      ? Math.round(6 * scale)
+      : Math.max(insetTop, Math.round(Math.min(20, stageH * 0.025)));
 
     // Structured Top Zone: Row 1 Utility Header -> Row 2 Boss Shield Bar -> Row 3 Office Stage (Boss + Speech Bubble)
     const row1Y = stageY + safeTop;
@@ -504,7 +1156,15 @@ export class GameCore {
     const deskApronH = Math.round(20 * scale);
     const minTopZoneH = hudBandBot - stageY + Math.round(88 * scale) + deskApronH;
     const topZoneH = Math.max(Math.round(stageH * 0.248), minTopZoneH);
-    const bottomZoneH = Math.max(Math.round(stageH * 0.275), Math.round(186 * scale));
+    const safeBottom = isWideDesktop
+      ? 0
+      : Math.max(
+          insetBot,
+          stageH / Math.max(1, stageW) >= 1.85
+            ? Math.round(Math.min(22 * scale, stageH * 0.026))
+            : Math.round(4 * scale)
+        );
+    const bottomZoneH = Math.max(Math.round(stageH * 0.275), Math.round(186 * scale)) + safeBottom;
     const arenaH = stageH - topZoneH - bottomZoneH;
 
     const topZoneRect: Rect = { x: stageX, y: stageY, w: stageW, h: topZoneH };
@@ -586,23 +1246,27 @@ export class GameCore {
       h: trayH,
     };
 
+    const activeSlots = this.getActiveSlotCount();
     const slotInnerPad = Math.round(12 * scale);
     const plusGap = Math.round(11 * scale);
-    const totalSlotsW = sentenceFrameRect.w - slotInnerPad * 2 - plusGap * (SLOT_COUNT - 1);
-    const slotW = Math.floor(totalSlotsW / SLOT_COUNT);
+    const totalSlotsW = sentenceFrameRect.w - slotInnerPad * 2 - plusGap * (activeSlots - 1);
+    const maxSingleSlotW = activeSlots <= 3 ? Math.round(66 * scale) : Math.floor(totalSlotsW / activeSlots);
+    const slotW = Math.min(maxSingleSlotW, Math.floor(totalSlotsW / activeSlots));
     const slotH = Math.round(sentenceFrameRect.h - 12 * scale);
     const slotY = Math.round(sentenceFrameRect.y + (sentenceFrameRect.h - slotH) * 0.5);
+    const usedRowW = activeSlots * slotW + Math.max(0, activeSlots - 1) * plusGap;
+    const rowStartX = Math.round(sentenceFrameRect.x + (sentenceFrameRect.w - usedRowW) * 0.5);
     const sentenceSlotRects: Rect[] = [];
-    for (let i = 0; i < SLOT_COUNT; i++) {
+    for (let i = 0; i < activeSlots; i++) {
       sentenceSlotRects.push({
-        x: sentenceFrameRect.x + slotInnerPad + i * (slotW + plusGap),
+        x: rowStartX + i * (slotW + plusGap),
         y: slotY,
         w: slotW,
         h: slotH,
       });
     }
 
-    const remainingBotH = bottomZoneRect.y + bottomZoneRect.h - (sentenceFrameRect.y + sentenceFrameRect.h);
+    const remainingBotH = bottomZoneRect.y + bottomZoneRect.h - safeBottom - (sentenceFrameRect.y + sentenceFrameRect.h);
     const fireBtnH = Math.round(Math.min(52 * scale, remainingBotH - Math.round(8 * scale)));
     const fireBtnW = Math.round(Math.min(stageW - botPadX * 2, 296 * scale));
     const fireBtnRect: Rect = {
@@ -645,29 +1309,101 @@ export class GameCore {
 
   private startMatchInternal(runTutorial: boolean): void {
     this.clearMatchEntities();
-    this.endurance = 100;
-    this.maxEndurance = 100;
-    this.enduranceTrail = 100;
-
     this.isTutorialMatch = runTutorial;
     this.tutorialStep = runTutorial ? 1 : 0;
 
+    const diffCfg = this.getDifficultyConfig();
+    const activeTopic = this.getActiveTopic();
+    const enduranceCap = !runTutorial && activeTopic?.maxEnduranceCap ? activeTopic.maxEnduranceCap : 100;
+    this.maxEndurance = enduranceCap;
+    this.endurance = enduranceCap;
+    this.enduranceTrail = enduranceCap;
+
+    this.activeSlotCount = runTutorial ? 3 : diffCfg.slotCount;
+    this.syntaxRuleMode = runTutorial ? 'easy_formal' : diffCfg.syntaxRuleMode;
+    this.lockedSlotIndex = !runTutorial && this.difficulty === 'hell' ? (Math.random() < 0.5 ? 3 : 4) : -1;
+    this.bossWeaknessRevealed = runTutorial || diffCfg.weaknessAlwaysVisible;
+    this.activeResonanceLabels = [];
+    this.layout = this.computeLayout(this.layout.canvasW, this.layout.canvasH);
+
+    const primaryVisual: BossVisualId = runTutorial
+      ? 'supervisor_cui'
+      : activeTopic?.bossVisualId ?? 'supervisor_cui';
+
+    // Build Boss wave queue starting with the selected topic's signature Boss!
+    const allVisuals: BossVisualId[] = [
+      'supervisor_cui',
+      'director_pie',
+      'vp_blame',
+      'ceo_friday',
+      'hr_layoff',
+    ];
+    const orderedVisuals: BossVisualId[] = [
+      primaryVisual,
+      ...allVisuals.filter((v) => v !== primaryVisual),
+    ];
+    const baseShieldSteps = this.difficulty === 'hell' ? [95, 115, 138, 162, 188] : [100, 128, 158, 186, 210];
+    const normalWeaknesses: { kind: ShieldWeaknessKind; tag: string }[] = [
+      { kind: 'blame', tag: '怕甩锅' },
+      { kind: 'retort', tag: '怕反问' },
+      { kind: 'madness', tag: '怕发疯' },
+    ];
+    const hellWeaknesses: { kind: ShieldWeaknessKind; tag: string }[] = [
+      { kind: 'blame', tag: '怕甩锅' },
+      { kind: 'retort', tag: '怕反问' },
+      { kind: 'madness', tag: '怕发疯' },
+      { kind: 'slacker', tag: '怕摸鱼' },
+    ];
+
+    this.matchBossQueue = orderedVisuals.map((vid, idx) => {
+      const arch = BOSS_ARCHETYPES[vid];
+      if (runTutorial || this.difficulty === 'easy') {
+        return {
+          ...arch,
+          weaknessKind: 'blame',
+          weaknessTag: '怕甩锅',
+          maxShield: baseShieldSteps[idx] ?? 160,
+        };
+      }
+      if (this.difficulty === 'normal') {
+        const w = normalWeaknesses[idx % normalWeaknesses.length];
+        return {
+          ...arch,
+          weaknessKind: w.kind,
+          weaknessTag: w.tag,
+          maxShield: baseShieldSteps[idx] ?? 186,
+        };
+      }
+      const hw = hellWeaknesses[idx % hellWeaknesses.length];
+      return {
+        ...arch,
+        weaknessKind: idx === 0 ? arch.weaknessKind : hw.kind,
+        weaknessTag: idx === 0 ? arch.weaknessTag : hw.tag,
+        maxShield: baseShieldSteps[idx] ?? 188,
+      };
+    });
+
     this.bossWaveIndex = 0;
-    const wave0 = BOSS_WAVES[0];
+    this.targetBossCount = runTutorial ? 1 : diffCfg.bossCount;
+    const wave0 = this.matchBossQueue[0];
     const scaledShield = runTutorial
       ? 80
-      : Math.round(wave0.maxShield * this.getDifficultyShieldMult());
+      : Math.round(wave0.maxShield * diffCfg.shieldMult);
+    this.bossVisualId = wave0.visualId;
     this.bossName = wave0.bossName;
     this.bossStatusHint = runTutorial ? '新手入职特训…' : wave0.statusHint;
     this.bossWeaknessKind = wave0.weaknessKind;
     this.bossWeaknessTag = wave0.weaknessTag;
-    this.bossQuote = BOSS_DISPATCH_QUOTES[0];
+    this.probedMissWeaknesses = [];
+    this.bossQuotePool = this.buildBossQuotePool(wave0, this.bossWeaknessRevealed);
+    this.bossQuote = this.bossQuotePool[0];
     this.bossShield = scaledShield;
     this.bossMaxShield = scaledShield;
     this.bossShieldTrail = scaledShield;
     this.bossMood = 'angry';
 
-    this.timeLeft = MATCH_DURATION_SEC;
+    this.matchDurationSec = runTutorial ? MATCH_DURATION_SEC : diffCfg.durationSec;
+    this.timeLeft = this.matchDurationSec;
     this.elapsedSec = 0;
     this.difficultyTier = 1;
     this.shieldsBroken = 0;
@@ -685,6 +1421,8 @@ export class GameCore {
     this.blowoutPhaseTriggered = 0;
 
     this.spawnTimer = 3.2;
+    this.dailyDeckGen = 0;
+    this.lockedSlotShakeTimer = 0;
     this.shuffledDeck = this.buildShuffledDeck();
     this.sentenceDeckIndex = 0;
     this.bannersSinceGold = 1;
@@ -695,7 +1433,6 @@ export class GameCore {
     this.toastIcon = null;
     this.toastTimer = 0;
 
-    // Pre-match countdown (2s snappy for tutorial, 3s standard for topic battles)
     this.countdownTimer = runTutorial ? 2.0 : 3.0;
     this.lastCountdownDigit = runTutorial ? 2 : 3;
     this.prePauseState = 'COUNTDOWN';
@@ -711,14 +1448,32 @@ export class GameCore {
   }
 
   private buildShuffledDeck(): LongSentenceSpec[] {
-    const arr = [...WORKPLACE_LONG_SENTENCES];
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const tmp = arr[i];
-      arr[i] = arr[j];
-      arr[j] = tmp;
+    const cfg = this.getDifficultyConfig();
+    const activeTopic = this.getActiveTopic();
+    const tierPool = WORKPLACE_LONG_SENTENCES.filter((s) => (s.lengthTier ?? 'medium') === cfg.lengthTier);
+    const basePool = tierPool.length > 0 ? tierPool : WORKPLACE_LONG_SENTENCES;
+
+    // Weight sentences matching current topic (fixed骨架 + random血肉)
+    const weighted: LongSentenceSpec[] = [];
+    for (const item of basePool) {
+      weighted.push(item);
+      if (activeTopic && item.topicTags?.includes(activeTopic.id)) {
+        weighted.push(item);
+      }
     }
-    return arr;
+
+    const useDailySeed = !this.isTutorialMatch && this.topicMode === 'daily';
+    const rng = useDailySeed
+      ? mulberry32(hashSeedStr(`${this.dailyDateKey}:${this.difficulty}:${activeTopic?.id ?? 'base'}:${this.dailyDeckGen++}`))
+      : Math.random;
+
+    for (let i = weighted.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = weighted[i];
+      weighted[i] = weighted[j];
+      weighted[j] = tmp;
+    }
+    return weighted;
   }
 
   private nextSentenceSpec(): LongSentenceSpec {
@@ -766,80 +1521,65 @@ export class GameCore {
   }
 
   private getTierParams(): { dropSpeed: number; spawnInterval: number; bottomDamage: number } {
-    const tier = Math.min(4, Math.floor(this.elapsedSec / 15) + 1);
     const topic = this.getActiveTopic();
-    const diffMult = this.isTutorialMatch
-      ? 0.75
-      : this.difficulty === 'easy'
-      ? 0.75
-      : this.difficulty === 'hell'
-      ? 1.3
-      : 1.0;
-    const fridayLateMult = topic?.fridayRush && this.elapsedSec >= 30 ? 1.25 : 1.0;
+    const cfg = this.getDifficultyConfig();
+    const progress = this.isTutorialMatch
+      ? 0
+      : Math.max(0, Math.min(1, this.elapsedSec / Math.max(1, this.matchDurationSec)));
+
+    const easedProgress = Math.pow(progress, cfg.speedCurveExp);
+    const fridayLateMult = topic?.fridayRush && progress >= 0.5 ? 1.25 : 1.0;
     const topicMult = (topic?.dropMult ?? 1.0) * fridayLateMult;
-    const factor = diffMult * topicMult;
 
-    let baseSpd = 16;
-    let baseInt = 4.6;
-    let baseDmg = 14;
-    if (tier === 2) {
-      baseSpd = 21;
-      baseInt = 3.9;
-      baseDmg = 17;
-    } else if (tier === 3) {
-      baseSpd = 27;
-      baseInt = 3.3;
-      baseDmg = 20;
-    } else if (tier >= 4) {
-      baseSpd = 34;
-      baseInt = 2.8;
-      baseDmg = 24;
-    }
-
-    const bottomDmg =
-      this.difficulty === 'easy'
-        ? Math.round(baseDmg * 0.75)
-        : this.difficulty === 'hell'
-        ? Math.round(baseDmg * 1.28)
-        : baseDmg;
+    const rawSpeed = this.isTutorialMatch
+      ? 12.5
+      : cfg.startSpeed + (cfg.endSpeed - cfg.startSpeed) * easedProgress;
+    const rawInterval = this.isTutorialMatch
+      ? 5.0
+      : cfg.startInterval + (cfg.endInterval - cfg.startInterval) * easedProgress;
+    const rawDmg = this.isTutorialMatch
+      ? 8
+      : cfg.startDmg + (cfg.endDmg - cfg.startDmg) * easedProgress;
 
     return {
-      dropSpeed: Math.round(baseSpd * factor * 10) / 10,
-      spawnInterval: Math.max(1.8, Math.round((baseInt / factor) * 10) / 10),
-      bottomDamage: bottomDmg,
+      dropSpeed: Math.round(rawSpeed * topicMult * 10) / 10,
+      spawnInterval: Math.max(1.5, Math.round((rawInterval / Math.max(1.0, topicMult * 0.95)) * 10) / 10),
+      bottomDamage: Math.round(rawDmg),
     };
   }
 
   private spawnBanner(customSpec?: LongSentenceSpec, yRatio = 0.02): void {
     if (this.banners.length >= MAX_ACTIVE_BANNERS) return;
 
+    const cfg = this.getDifficultyConfig();
     let spec: LongSentenceSpec | undefined = customSpec;
     if (!spec) {
       const hasMention = this.banners.some((b) => b.specialKind === 'mention_all');
       const hasRecall = this.banners.some((b) => b.specialKind === 'recalling');
       const roll = Math.random();
-      if (this.elapsedSec >= 6 && !hasMention && roll < 0.2) {
+      if (cfg.allowMentionAll && this.elapsedSec >= 6 && !hasMention && roll < 0.2) {
         spec = MENTION_ALL_SENTENCES[Math.floor(Math.random() * MENTION_ALL_SENTENCES.length)];
-      } else if (this.elapsedSec >= 8 && !hasRecall && roll < 0.38) {
+      } else if (cfg.allowRecall && this.elapsedSec >= 8 && !hasRecall && roll < 0.38) {
         spec = RECALL_BOMB_SENTENCES[Math.floor(Math.random() * RECALL_BOMB_SENTENCES.length)];
       } else {
         spec = this.nextSentenceSpec();
       }
-      this.bossQuote = this.pickRandomBossQuote(BOSS_DISPATCH_QUOTES, this.bossQuote);
+      const quotePool = this.bossQuotePool.length > 0 ? this.bossQuotePool : BOSS_DISPATCH_QUOTES;
+      this.bossQuote = this.pickRandomBossQuote(quotePool, this.bossQuote);
     }
 
     const specialKind: BannerSpecialKind = spec.specialKind ?? 'normal';
     const { arenaRect, scale } = this.layout;
     const { dropSpeed, bottomDamage } = this.getTierParams();
     const topic = this.getActiveTopic();
-    const inFridayLate = Boolean(topic?.fridayRush && this.elapsedSec >= 30);
+    const inFridayLate = Boolean(topic?.fridayRush && this.elapsedSec >= this.matchDurationSec * 0.5);
 
     // 周五五点半 rule: second half speeds up 1.25x AND doubles punctuation drops!
     const rawTokens = [...spec.tokens];
-    if (inFridayLate && this.tutorialStep === 0 && rawTokens.length <= 16) {
+    if (inFridayLate && this.tutorialStep === 0 && rawTokens.length <= 18) {
       const extraPunct = Math.random() < 0.55 ? '！' : '？';
       const commaIdx = rawTokens.indexOf('，');
-      if (commaIdx !== -1 && rawTokens.length <= 15) {
+      if (commaIdx !== -1 && rawTokens.length <= 17) {
         rawTokens.splice(commaIdx + 1, 0, extraPunct);
       } else {
         rawTokens.push(extraPunct);
@@ -882,9 +1622,32 @@ export class GameCore {
     }
 
     const inOverdrive = this.overdriveTimer > 0;
+    // Garbled interference tokens (Hard mode only): non-pickable junk tiles that must be sliced
+    const garbledSet = new Set<number>();
+    if (cfg.allowGarbled && !inOverdrive && this.tutorialStep === 0 && specialKind === 'normal') {
+      const garbleCandidates = rawTokens
+        .map((text, idx) => ({ text, idx }))
+        .filter(
+          ({ text, idx }) =>
+            !['，', '。', '！', '？', '不'].includes(text) &&
+            !chosenGoldSet.has(idx) &&
+            !spec!.keywords.includes(text)
+        );
+      if (garbleCandidates.length > 0 && Math.random() < 0.68) {
+        const g1 = garbleCandidates[Math.floor(Math.random() * garbleCandidates.length)];
+        garbledSet.add(g1.idx);
+        if (garbleCandidates.length >= 4 && Math.random() < 0.4) {
+          const rest = garbleCandidates.filter((c) => c.idx !== g1.idx);
+          const g2 = rest[Math.floor(Math.random() * rest.length)];
+          if (g2) garbledSet.add(g2.idx);
+        }
+      }
+    }
+
     const tokens: BannerToken[] = rawTokens.map((text, idx) => {
       const isPunct = ['，', '。', '！', '？'].includes(text);
-      const isKeyword = (inOverdrive && !isPunct) || chosenGoldSet.has(idx);
+      const isGarbled = garbledSet.has(idx);
+      const isKeyword = !isGarbled && ((inOverdrive && !isPunct) || chosenGoldSet.has(idx));
       return {
         id: this.nextEntityId++,
         text,
@@ -892,6 +1655,7 @@ export class GameCore {
         specialFunc: classifyTokenFunc(text),
         isPunct,
         isKeyword,
+        isGarbled,
         removed: false,
         picked: false,
         row: 0,
@@ -1088,6 +1852,15 @@ export class GameCore {
     // Strictly halt falling-word updates and match logic while in INIT or LOBBY
     if (this.state === 'INIT' || this.state === 'LOBBY') {
       this.totalTime += dt;
+      if (this.state === 'LOBBY') {
+        this.lobbyQuoteTimer += dt;
+        if (this.lobbyQuotePop > 0) {
+          this.lobbyQuotePop = Math.max(0, this.lobbyQuotePop - dt * 4);
+        }
+        if (this.lobbyQuoteTimer >= 3.6) {
+          this.rotateLobbyQuote();
+        }
+      }
       if (this.toastTimer > 0) this.toastTimer = Math.max(0, this.toastTimer - dt);
       if (this.buttonRipple) {
         this.buttonRipple.timer += dt;
@@ -1113,6 +1886,7 @@ export class GameCore {
     if (this.bossKnockback > 0) this.bossKnockback = Math.max(0, this.bossKnockback - dt * 2.4);
     if (this.deskShakeTimer > 0) this.deskShakeTimer = Math.max(0, this.deskShakeTimer - dt);
     if (this.cyberGlitchTimer > 0) this.cyberGlitchTimer = Math.max(0, this.cyberGlitchTimer - dt);
+    if (this.lockedSlotShakeTimer > 0) this.lockedSlotShakeTimer = Math.max(0, this.lockedSlotShakeTimer - dt);
     if (this.bossHitTimer > 0) {
       this.bossHitTimer = Math.max(0, this.bossHitTimer - dt);
       if (this.bossHitTimer === 0 && this.state === 'PLAYING') {
@@ -1154,7 +1928,7 @@ export class GameCore {
         this.state = 'PLAYING';
         this.bridge.playSound('countdown_go');
         this.syncBgm();
-        this.spawnBanner(WORKPLACE_LONG_SENTENCES[0], 0.08);
+        this.spawnBanner(this.tutorialStep > 0 ? TUTORIAL_SENTENCE : this.nextSentenceSpec(), 0.08);
         this.emitRing(acx, acy, '#00F5D4', 135 * this.layout.scale);
         this.spawnCallout(
           acx,
@@ -1166,7 +1940,13 @@ export class GameCore {
           'burst'
         );
         if (this.tutorialStep === 0) {
-          this.showToast('切标点断句减速 · 划切「！/不」连锁爆破冰冻！', '#1E293B', 3.4);
+          const modeTip =
+            this.difficulty === 'easy'
+              ? '轻松档：3格仅认正装句（主+动+标）· 断线不掉连击'
+              : this.difficulty === 'hell'
+              ? '困难档：每波锁1格+隐藏弱点 · 划切乱码碎片！'
+              : '切标点断句减速 · 划切「！/不」连锁爆破冰冻！';
+          this.showToast(modeTip, '#1E293B', 3.2);
         }
       }
       return;
@@ -1277,28 +2057,33 @@ export class GameCore {
     const clockDt = inTutorial ? 0 : inOverdrive ? dt * 0.25 : dt;
     this.elapsedSec += clockDt;
     this.timeLeft = Math.max(0, this.timeLeft - clockDt);
-    const newTier = Math.min(4, Math.floor(this.elapsedSec / 15) + 1);
+    const newTier = Math.min(
+      4,
+      Math.floor((this.elapsedSec / Math.max(1, this.matchDurationSec)) * 4) + 1
+    );
     if (newTier > this.difficultyTier) {
       this.difficultyTier = newTier;
       this.syncBgm();
-      const tierMsgs: { text: string; icon?: VectorIconKind }[] = [
-        { text: '' },
-        { text: '' },
-        { text: '15s 催命升级：消息加速！', icon: 'bolt' },
-        { text: '30s 高压派活：投放加密！', icon: 'flame' },
-        { text: '45s 终极冲刺：疯狂反杀！', icon: 'siren' },
-      ];
-      const msg = tierMsgs[newTier];
-      this.spawnCallout(
-        this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5,
-        this.layout.arenaRect.y + 38 * this.layout.scale,
-        msg.text,
-        undefined,
-        '#FDE047',
-        false,
-        msg.icon
-      );
-      this.bridge.playSound('phase_shift');
+      if (this.difficulty !== 'easy') {
+        const tierMsgs: { text: string; icon?: VectorIconKind }[] = [
+          { text: '' },
+          { text: '' },
+          { text: '派活提速：消息掉落加速！', icon: 'bolt' },
+          { text: '高压催命：投放密集升级！', icon: 'flame' },
+          { text: '终极冲刺：全速反杀！', icon: 'siren' },
+        ];
+        const msg = tierMsgs[newTier];
+        this.spawnCallout(
+          this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5,
+          this.layout.arenaRect.y + 38 * this.layout.scale,
+          msg.text,
+          undefined,
+          '#FDE047',
+          false,
+          msg.icon
+        );
+        this.bridge.playSound('phase_shift');
+      }
     }
 
     // Spawner (paused during Overdrive or Easy tutorial)
@@ -1310,7 +2095,24 @@ export class GameCore {
         this.spawnTimer = spawnInterval;
       }
     } else if (inTutorial && this.banners.length === 0 && this.projectiles.length === 0) {
-      this.spawnBanner(WORKPLACE_LONG_SENTENCES[0], 0.14);
+      this.spawnBanner(TUTORIAL_SENTENCE, 0.14);
+    } else if (inTutorial && this.tutorialStep === 2 && this.banners.length > 0 && this.projectiles.length === 0) {
+      const b0 = this.banners[0];
+      const slotTags = new Set<string>();
+      for (const s of this.sentenceSlots) {
+        if (s) slotTags.add(s.posTag);
+      }
+      for (const f of this.flyingTiles) {
+        slotTags.add(f.posTag);
+      }
+      const hasAnySub = slotTags.has('SUB') || b0.tokens.some((tk) => !tk.removed && tk.posTag === 'SUB');
+      const hasAnyVerb = slotTags.has('VERB') || b0.tokens.some((tk) => !tk.removed && tk.posTag === 'VERB');
+      const hasAnyPunct = slotTags.has('PUNCT') || b0.tokens.some((tk) => !tk.removed && tk.posTag === 'PUNCT');
+      if (!hasAnySub || !hasAnyVerb || !hasAnyPunct) {
+        this.banners = [];
+        this.spawnBanner(TUTORIAL_SENTENCE, 0.14);
+        this.showToast('好词切碎啦，重新派发一句给你挑！', '#38BDF8', 1.8);
+      }
     }
 
     // Update falling sentence banners (frozen during Overdrive, gentle hover during Tutorial!)
@@ -1492,7 +2294,9 @@ export class GameCore {
 
     this.endurance = Math.max(0, this.endurance - dmg);
     this.enduranceHitFlash = 1.0;
-    this.comboCount = 0;
+    if (this.getDifficultyConfig().resetComboOnBottomHit) {
+      this.comboCount = 0;
+    }
     this.cameraShake = Math.max(this.cameraShake, 7);
     this.bridge.playSound('hit_player');
     this.bridge.vibrate('medium');
@@ -1525,7 +2329,7 @@ export class GameCore {
   private addRebelEnergy(amount: number): void {
     if (this.overdriveTimer > 0) return;
     const topic = this.getActiveTopic();
-    const mult = topic?.fridayRush && this.elapsedSec >= 30 ? 1.35 : 1.0;
+    const mult = topic?.fridayRush && this.elapsedSec >= this.matchDurationSec * 0.5 ? 1.35 : 1.0;
     this.rebelEnergy = Math.min(100, this.rebelEnergy + Math.round(amount * mult));
     if (this.rebelEnergy >= 100) {
       this.triggerOverdrive();
@@ -1561,23 +2365,50 @@ export class GameCore {
 
   private advanceBossWave(): void {
     this.bossWaveIndex += 1;
-    const wave = BOSS_WAVES[this.bossWaveIndex % BOSS_WAVES.length];
-    const loopExtra = Math.floor(this.bossWaveIndex / BOSS_WAVES.length) * 45;
+    const queue = this.matchBossQueue.length > 0 ? this.matchBossQueue : BOSS_WAVES;
+    const wave = queue[this.bossWaveIndex % queue.length];
+    const loopExtra = Math.floor(this.bossWaveIndex / queue.length) * 45;
     const scaledShield = Math.round((wave.maxShield + loopExtra) * this.getDifficultyShieldMult());
+    this.bossVisualId = wave.visualId;
     this.bossName = wave.bossName;
     this.bossStatusHint = wave.statusHint;
     this.bossWeaknessKind = wave.weaknessKind;
     this.bossWeaknessTag = wave.weaknessTag;
+    this.probedMissWeaknesses = [];
     this.bossMaxShield = scaledShield;
     this.bossShield = this.bossMaxShield;
     this.bossShieldTrail = this.bossMaxShield;
     this.bossMood = 'angry';
+    if (this.difficulty === 'hell') {
+      this.bossWeaknessRevealed = false;
+      const prevLocked = this.lockedSlotIndex;
+      const candidates = [2, 3, 4].filter((idx) => idx !== prevLocked);
+      const emptyCandidates = candidates.filter((idx) => !this.sentenceSlots[idx]);
+      const pool = emptyCandidates.length > 0 ? emptyCandidates : candidates.length > 0 ? candidates : [3, 4];
+      this.lockedSlotIndex = pool[Math.floor(Math.random() * pool.length)];
+      const displaced = this.sentenceSlots[this.lockedSlotIndex];
+      if (displaced) {
+        this.sentenceSlots[this.lockedSlotIndex] = null;
+        const altIdx = this.findFreeSlotIndex();
+        if (altIdx !== -1) {
+          this.sentenceSlots[altIdx] = displaced;
+        }
+      }
+      this.refreshActiveCombo();
+    }
+    this.bossQuotePool = this.buildBossQuotePool(wave, this.bossWeaknessRevealed);
+    this.bossQuote = this.bossQuotePool[0];
     this.bridge.playSound('phase_shift');
+    const waveTag = this.bossWeaknessRevealed ? `[${this.bossWeaknessTag}]` : '[暗语试探]';
+    const waveSub =
+      this.difficulty === 'hell'
+        ? `第${this.lockedSlotIndex + 1}格封锁 · 看口癖试探弱点`
+        : wave.statusHint;
     this.spawnCallout(
       this.layout.shieldBubbleRect.x + this.layout.shieldBubbleRect.w * 0.5,
       this.layout.shieldBubbleRect.y + this.layout.shieldBubbleRect.h + 14,
-      `护盾刷新 [${this.bossWeaknessTag}]`,
-      wave.statusHint,
+      `${this.bossName}登场 ${waveTag}`,
+      waveSub,
       '#38BDF8',
       false,
       'shield'
@@ -1593,6 +2424,9 @@ export class GameCore {
     const absY = banner.y + tok.localY;
     const leftColor = scrapKind === 'ice' ? '#BAE6FD' : scrapKind === 'wood' ? '#D69F68' : '#F5E0B7';
     const rightColor = scrapKind === 'ice' ? '#7DD3FC' : scrapKind === 'wood' ? '#A46D3A' : '#E6CA98';
+    if (this.splitScraps.length > MAX_SCRAPS - 2) {
+      this.splitScraps.splice(0, this.splitScraps.length - (MAX_SCRAPS - 2));
+    }
     this.splitScraps.push(
       {
         x: absX,
@@ -1649,6 +2483,20 @@ export class GameCore {
     segX2?: number,
     segY2?: number
   ): void {
+    // Protect the last remaining SUB / VERB / PUNCT token during tutorial step 1/2
+    if (this.tutorialStep > 0 && this.tutorialStep < 3) {
+      const hasSlotMatch =
+        this.sentenceSlots.some((s) => s?.posTag === tok.posTag) ||
+        this.flyingTiles.some((f) => f.posTag === tok.posTag);
+      const otherBannerMatch = banner.tokens.some(
+        (other) => other !== tok && !other.removed && other.posTag === tok.posTag
+      );
+      if (!hasSlotMatch && !otherBannerMatch) {
+        tok.shakeTimer = 0.25;
+        return;
+      }
+    }
+
     const cutIdx = banner.tokens.indexOf(tok);
     tok.removed = true;
     tok.picked = false;
@@ -1683,6 +2531,9 @@ export class GameCore {
     dx /= len;
     dy /= len;
     const halfSpan = Math.max(tok.w, tok.h) * 0.85;
+    if (this.slashFlashes.length >= MAX_SLASH_FLASHES) {
+      this.slashFlashes.shift();
+    }
     this.slashFlashes.push({
       x1: cx - dx * halfSpan,
       y1: cy - dy * halfSpan,
@@ -1697,6 +2548,14 @@ export class GameCore {
     this.spawnScrapDebris(banner, tok, scrapKind);
     this.emitParticles(cx, cy, '#FFFFFF', 6, 'shard');
     this.emitParticles(cx, cy, tok.specialFunc === 'freeze' ? '#38BDF8' : '#D69F68', 7, 'spark');
+
+    if (tok.isGarbled && this.tutorialStep === 0) {
+      this.score += 15;
+      this.addRebelEnergy(4);
+      this.bridge.playSound('garbled_shred');
+      this.emitParticles(cx, cy, '#FF2A85', 8, 'spark');
+      this.spawnCallout(cx, cy - 14 * scale, '清理乱码 +15', undefined, '#FF2A85', false, 'scissors');
+    }
 
     // 甩锅现场 Topic Rule: slicing pronouns awards bonus score & rebel energy!
     const activeTopic = this.getActiveTopic();
@@ -1822,7 +2681,9 @@ export class GameCore {
   }
 
   private findFreeSlotIndex(): number {
-    for (let i = 0; i < SLOT_COUNT; i++) {
+    const limit = this.activeSlotCount;
+    for (let i = 0; i < limit; i++) {
+      if (i === this.lockedSlotIndex) continue;
       const reserved = this.flyingTiles.some((f) => f.targetSlotIndex === i);
       if (!this.sentenceSlots[i] && !reserved) return i;
     }
@@ -1830,13 +2691,24 @@ export class GameCore {
   }
 
   private refreshActiveCombo(): void {
-    const previewSlots: (SlotTile | null)[] = [...this.sentenceSlots];
+    const limit = this.activeSlotCount;
+    const previewSlots: (SlotTile | null)[] = this.sentenceSlots.slice(0, limit);
     for (const f of this.flyingTiles) {
-      if (f.targetSlotIndex >= 0 && f.targetSlotIndex < SLOT_COUNT && !previewSlots[f.targetSlotIndex]) {
+      if (
+        f.targetSlotIndex >= 0 &&
+        f.targetSlotIndex < limit &&
+        f.targetSlotIndex !== this.lockedSlotIndex &&
+        !previewSlots[f.targetSlotIndex]
+      ) {
         previewSlots[f.targetSlotIndex] = f.tileData;
       }
     }
-    this.activeComboMatch = evaluateSentenceCombo(previewSlots, this.tutorialStep > 0);
+    const mode = this.tutorialStep > 0 ? 'easy_formal' : this.syntaxRuleMode;
+    this.activeComboMatch = evaluateSentenceCombo(previewSlots, mode);
+    this.activeResonanceLabels =
+      mode === 'hard_all' && this.tutorialStep === 0
+        ? evaluateCompoundResonance(previewSlots, this.activeComboMatch).labels
+        : [];
     if (this.tutorialStep === 2 && this.activeComboMatch?.kind === 'formal_pierce') {
       this.tutorialStep = 3;
       this.bridge.playSound('unlock');
@@ -1846,26 +2718,43 @@ export class GameCore {
   }
 
   private commitTileToSlot(tile: SlotTile, preferredIndex: number): void {
-    if (preferredIndex >= 0 && preferredIndex < SLOT_COUNT && !this.sentenceSlots[preferredIndex]) {
+    const limit = this.activeSlotCount;
+    if (
+      preferredIndex >= 0 &&
+      preferredIndex < limit &&
+      preferredIndex !== this.lockedSlotIndex &&
+      !this.sentenceSlots[preferredIndex]
+    ) {
       this.sentenceSlots[preferredIndex] = { ...tile, popAnim: 1.0 };
       this.bridge.playSound('slot');
       this.refreshActiveCombo();
       return;
     }
-    const free = this.sentenceSlots.findIndex((s) => s === null);
-    if (free !== -1) {
-      this.sentenceSlots[free] = { ...tile, popAnim: 1.0 };
-      this.bridge.playSound('slot');
-      this.refreshActiveCombo();
+    for (let i = 0; i < limit; i++) {
+      if (i !== this.lockedSlotIndex && !this.sentenceSlots[i]) {
+        this.sentenceSlots[i] = { ...tile, popAnim: 1.0 };
+        this.bridge.playSound('slot');
+        this.refreshActiveCombo();
+        return;
+      }
     }
   }
 
   private pickTokenToSlot(banner: SentenceBanner, tok: BannerToken): void {
+    if (tok.isGarbled) {
+      tok.shakeTimer = 0.28;
+      this.bridge.playSound('slot_locked');
+      this.bridge.vibrate('light');
+      this.showToast('乱码干扰字无法入槽！请直接划切粉碎！', '#F43F5E', 1.8);
+      return;
+    }
+
     const targetSlot = this.findFreeSlotIndex();
     if (targetSlot === -1) {
       tok.shakeTimer = 0.28;
       this.bridge.playSound('tap');
-      this.showToast('反击句槽已满（5/5）！快点「甩回去！」', '#D97706', 1.8);
+      const usableCount = this.lockedSlotIndex >= 0 ? this.activeSlotCount - 1 : this.activeSlotCount;
+      this.showToast(`反击句槽已满（${usableCount}/${usableCount}）！快点「甩回去！」`, '#D97706', 1.8);
       return;
     }
 
@@ -1926,14 +2815,19 @@ export class GameCore {
   }
 
   private removeSlotAt(index: number): void {
+    if (index === this.lockedSlotIndex || index < 0 || index >= this.activeSlotCount) return;
     if (!this.sentenceSlots[index]) return;
     const r = this.layout.sentenceSlotRects[index];
     this.sentenceSlots[index] = null;
-    // Compact remaining tiles to the left so order stays tight
+    // Compact remaining tiles to the left across unlocked slots only
     const compacted = this.sentenceSlots.filter((t): t is SlotTile => t !== null);
     this.sentenceSlots = [null, null, null, null, null];
-    for (let i = 0; i < compacted.length; i++) {
-      this.sentenceSlots[i] = compacted[i];
+    const allowedIndices: number[] = [];
+    for (let i = 0; i < this.activeSlotCount; i++) {
+      if (i !== this.lockedSlotIndex) allowedIndices.push(i);
+    }
+    for (let k = 0; k < compacted.length && k < allowedIndices.length; k++) {
+      this.sentenceSlots[allowedIndices[k]] = compacted[k];
     }
     this.refreshActiveCombo();
     this.bridge.playSound('tap');
@@ -1964,7 +2858,8 @@ export class GameCore {
       this.bridge.playSound('tap');
       return;
     }
-    const comboMatch = evaluateSentenceCombo(this.sentenceSlots, wasTutorial);
+    const activeRuleMode = wasTutorial ? 'easy_formal' : this.syntaxRuleMode;
+    const comboMatch = evaluateSentenceCombo(this.sentenceSlots, activeRuleMode);
     const wordCount = filled.filter((t) => !t.isPunct).length;
     if (wordCount === 0) {
       this.showToast('不能只甩标点！至少选 1 个字词再反击', '#DC2626', 1.8);
@@ -1973,6 +2868,10 @@ export class GameCore {
     }
 
     const isFormedCombo = Boolean(comboMatch && comboMatch.kind !== 'normal_counter');
+    const resonance =
+      activeRuleMode === 'hard_all' && !wasTutorial
+        ? evaluateCompoundResonance(this.sentenceSlots, comboMatch)
+        : { labels: [], damageMult: 1.0, bonusDamage: 0 };
     const sentenceStr = filled.map((t) => t.text).join('');
     const keywordCount = filled.filter((t) => t.isKeyword).length;
 
@@ -2002,6 +2901,9 @@ export class GameCore {
       rawDmg = Math.round(
         (rawDmg + comboMatch.bonusDamage + comboMatch.shieldBonusDamage) * comboMatch.damageMult
       );
+      if (resonance.labels.length > 0) {
+        rawDmg = Math.round((rawDmg + resonance.bonusDamage) * resonance.damageMult);
+      }
     } else {
       rawDmg = 14 + filled.length * 5 + keywordCount * 8;
       for (const t of filled) {
@@ -2021,6 +2923,12 @@ export class GameCore {
     if (topic?.retortBoost && (comboMatch?.kind === 'inverted_retort' || filled.some((t) => ['你', '他', '谁', '？'].includes(t.text)))) {
       rawDmg = Math.round(rawDmg * 1.18);
     }
+    if (topic?.shieldDmgMult && topic.shieldDmgMult !== 1) {
+      rawDmg = Math.round(rawDmg * topic.shieldDmgMult);
+    }
+    if (topic?.weaknessBoost && hitWeakness) {
+      rawDmg = Math.round(rawDmg * topic.weaknessBoost);
+    }
     const inOverdrive = this.overdriveTimer > 0;
     if (inOverdrive) {
       rawDmg = Math.round(rawDmg * 1.4);
@@ -2037,6 +2945,28 @@ export class GameCore {
     const isBigPoster = isFormedCombo || hitWeakness || inOverdrive || finalDmg >= 75;
     const isCrit = isBigPoster || (isFormedCombo && (filled.length >= 3 || keywordCount >= 1));
 
+    if (isFormedCombo && (this.comboCount === 3 || this.comboCount === 5 || this.comboCount === 8)) {
+      const { arenaRect, scale } = this.layout;
+      const cx = arenaRect.x + arenaRect.w * 0.5;
+      const cy = arenaRect.y + arenaRect.h * 0.25;
+      const tierLabel =
+        this.comboCount >= 8 ? '8连彻底压制！' : this.comboCount >= 5 ? '5连狂怼暴走！' : '3连反杀节奏！';
+      this.emitRing(cx, cy, '#FDE047', 105 * scale);
+      this.spawnCallout(
+        cx,
+        cy,
+        tierLabel,
+        `连击加成 ×${comboMult.toFixed(2)}`,
+        '#FDE047',
+        true,
+        'flame'
+      );
+      this.bridge.playSound('unlock');
+    }
+
+    const resonanceSuffix = resonance.labels.length > 0 ? `+${resonance.labels[0]}` : '';
+    const fullComboTitle = `${comboMatch ? comboMatch.title : '未成句·刮痧'}${resonanceSuffix}`;
+
     const quoteGrade: FiredQuoteRecord['grade'] =
       finalDmg >= 145
         ? 'SSS'
@@ -2047,17 +2977,33 @@ export class GameCore {
         : finalDmg >= 35
         ? 'B'
         : 'C';
+    const activeDifficultyLabel = this.isTutorialMatch
+      ? '特训'
+      : this.difficulty === 'easy'
+      ? '轻松'
+      : this.difficulty === 'normal'
+      ? '普通'
+      : '困难';
     this.firedQuotesLog.push({
+      id: `q_${Date.now()}_${this.nextEntityId}`,
       text: sentenceStr,
       sourceSentence: dominantSource,
-      comboTitle: comboMatch ? comboMatch.title : '未成句·刮痧',
+      comboTitle: fullComboTitle,
       damage: finalDmg,
       hitWeakness,
       grade: quoteGrade,
+      pinned: false,
+      createdAt: Date.now() + this.firedQuotesLog.length,
+      topicTitle: topic ? topic.title : '入职特训',
+      difficultyLabel: activeDifficultyLabel,
+      bossVisualId: this.bossVisualId,
+      bossName: this.bossName,
+      dailyStreak: !this.isTutorialMatch && this.topicMode === 'daily' ? Math.max(1, this.getActiveDailyStreak()) : undefined,
     });
 
     if (!inOverdrive) {
-      this.addRebelEnergy(hitWeakness || isFormedCombo ? 22 : 6);
+      const baseEnergy = hitWeakness || isFormedCombo ? 22 : 6;
+      this.addRebelEnergy(baseEnergy + (topic?.extraEnergyOnCounter ?? 0));
     }
 
     if (wasTutorial) {
@@ -2072,6 +3018,7 @@ export class GameCore {
     // Clear slots cleanly
     this.sentenceSlots = [null, null, null, null, null];
     this.activeComboMatch = null;
+    this.activeResonanceLabels = [];
 
     const startX = this.layout.sentenceFrameRect.x + this.layout.sentenceFrameRect.w * 0.5;
     const startY = this.layout.sentenceFrameRect.y;
@@ -2113,7 +3060,49 @@ export class GameCore {
     this.score += p.damage * 10;
     this.bossHitTimer = p.isBigPoster || combo?.interruptBanner ? 0.78 : 0.45;
     this.bossMood = p.isBigPoster || combo?.interruptBanner ? 'shocked' : 'hit';
-    this.bossQuote = this.pickRandomBossQuote(BOSS_HIT_QUOTES, this.bossQuote);
+
+    if (p.hitWeakness && !this.bossWeaknessRevealed) {
+      this.bossWeaknessRevealed = true;
+      this.probedMissWeaknesses = [];
+      this.bossQuotePool = this.buildBossQuotePool(
+        this.matchBossQueue[this.bossWaveIndex % this.matchBossQueue.length] ?? BOSS_WAVES[0],
+        true
+      );
+      this.bossQuote = this.pickRandomBossQuote(BOSS_HIT_QUOTES, this.bossQuote);
+      this.bridge.playSound('weakness_reveal');
+      this.spawnCallout(
+        this.layout.shieldBubbleRect.x + this.layout.shieldBubbleRect.w * 0.5,
+        this.layout.shieldBubbleRect.y + this.layout.shieldBubbleRect.h + 12 * this.layout.scale,
+        `识破弱点！[${this.bossWeaknessTag}]`,
+        '后续命中均享 ×1.65 破盾暴击',
+        '#00F5D4',
+        true,
+        'burst'
+      );
+    } else if (!this.bossWeaknessRevealed && !p.hitWeakness) {
+      const probedKind = combo ? mapComboToWeaknessKind(combo.kind) : null;
+      if (probedKind && probedKind !== this.bossWeaknessKind) {
+        if (!this.probedMissWeaknesses.includes(probedKind)) {
+          this.probedMissWeaknesses.push(probedKind);
+        }
+        const tells = WEAKNESS_TELL_QUOTES[this.bossWeaknessKind] ?? [];
+        const hintPool = tells.length > 0 ? [...WEAKNESS_BLUFF_QUOTES, ...tells] : WEAKNESS_BLUFF_QUOTES;
+        this.bossQuote = this.pickRandomBossQuote(hintPool, this.bossQuote);
+        this.spawnCallout(
+          this.layout.shieldBubbleRect.x + this.layout.shieldBubbleRect.w * 0.5,
+          this.layout.shieldBubbleRect.y + this.layout.shieldBubbleRect.h + 10 * this.layout.scale,
+          `非弱点 · 排除【${getWeaknessApproachShort(probedKind)}】`,
+          '看老板口癖，换句式试探！',
+          '#F59E0B',
+          false,
+          'warning'
+        );
+      } else {
+        this.bossQuote = this.pickRandomBossQuote(BOSS_HIT_QUOTES, this.bossQuote);
+      }
+    } else {
+      this.bossQuote = this.pickRandomBossQuote(BOSS_HIT_QUOTES, this.bossQuote);
+    }
 
     if (p.isBigPoster) {
       this.bossKnockback = 1.0;
@@ -2247,7 +3236,7 @@ export class GameCore {
       this.emitParticles(sx, sy, '#38BDF8', 22, 'shard');
       this.emitParticles(sx, sy, '#FDE047', 16, 'spark');
 
-      if (this.bossWaveIndex >= BOSS_WAVES.length - 1) {
+      if (this.bossWaveIndex >= this.targetBossCount - 1) {
         // Final boss durability depleted -> trigger climax dialogue & anger explosion!
         this.startBossBlowout();
       } else {
@@ -2292,17 +3281,53 @@ export class GameCore {
     if (isNewBest) {
       this.meta.bestScore = this.score;
     }
+
+    const isDailyMatch = !this.isTutorialMatch && this.topicMode === 'daily';
+    let isNewDailyBest = false;
+    if (isDailyMatch) {
+      const prevDailyBest =
+        this.meta.dailyBestDate === this.dailyDateKey ? this.meta.dailyBestScore ?? 0 : 0;
+      isNewDailyBest = this.score > prevDailyBest;
+      this.meta.dailyBestDate = this.dailyDateKey;
+      this.meta.dailyBestScore = Math.max(prevDailyBest, this.score);
+      if (victory) {
+        this.meta.dailyCleared = true;
+        const prevDate = this.getPreviousDateKey(this.dailyDateKey);
+        if (this.meta.lastDailyClearedDate === this.dailyDateKey) {
+          this.meta.dailyStreak = Math.max(1, this.meta.dailyStreak ?? 1);
+        } else if (this.meta.lastDailyClearedDate === prevDate) {
+          this.meta.dailyStreak = (this.meta.dailyStreak ?? 0) + 1;
+        } else {
+          this.meta.dailyStreak = 1;
+        }
+        this.meta.lastDailyClearedDate = this.dailyDateKey;
+      }
+    }
+
+    if (victory && !this.isTutorialMatch) {
+      if (this.difficulty === 'easy') this.meta.easyCleared = true;
+      if (this.difficulty === 'hell') this.meta.hardCleared = true;
+    }
+    const unlockedHardNow = victory && !this.isTutorialMatch && this.difficulty === 'normal' && !this.meta.normalCleared;
+    if (unlockedHardNow) {
+      this.meta.normalCleared = true;
+    }
     if (this.firedQuotesLog.length > 0) {
       if (!this.meta.quoteWall) this.meta.quoteWall = [];
       for (const q of this.firedQuotesLog) {
         this.meta.quoteWall.push(q);
       }
-      this.meta.quoteWall.sort((a, b) => b.damage - a.damage);
-      if (this.meta.quoteWall.length > 30) {
-        this.meta.quoteWall = this.meta.quoteWall.slice(0, 30);
-      }
+      const pinnedItems = this.meta.quoteWall.filter((q) => q.pinned);
+      const unpinnedItems = this.meta.quoteWall
+        .filter((q) => !q.pinned)
+        .sort((a, b) => b.damage - a.damage);
+      const maxUnpinned = Math.max(0, 30 - pinnedItems.length);
+      this.meta.quoteWall = [...pinnedItems.slice(0, 30), ...unpinnedItems.slice(0, maxUnpinned)];
     }
     this.saveMeta();
+    if (unlockedHardNow) {
+      this.showToast('普通模式通关！已解锁【困难模式】与裁员话术！', '#FACC15', 3.4, 'sparkle');
+    }
 
     const timeSurvived = Math.round(this.elapsedSec);
     let rankTitle = '清醒打工人';
@@ -2339,6 +3364,24 @@ export class GameCore {
         ? 'A'
         : 'B';
 
+    const activeTopic = this.getActiveTopic();
+    const difficultyLabel = this.isTutorialMatch
+      ? '特训'
+      : this.difficulty === 'easy'
+      ? '轻松'
+      : this.difficulty === 'normal'
+      ? '普通'
+      : '困难';
+    const careerRankTitle = this.getCareerRankTitle().title;
+    const activeStreak = this.getActiveDailyStreak();
+    const modeCode =
+      !this.isTutorialMatch && this.topicMode === 'daily'
+        ? `今日同题(${this.dailyDateKey.slice(5)})`
+        : '自由切磋';
+    const quoteFrag = bestQuote ? `·最佳金句「${bestQuote.text}」` : '';
+    const streakFrag = activeStreak > 0 ? `·连胜${activeStreak}天` : '';
+    const battleReportCode = `【字面意思|${modeCode}】${activeTopic ? activeTopic.title : '特训'}(${difficultyLabel}) ${this.score}分[${damageGrade}]·破${this.shieldsBroken}盾${streakFrag}${quoteFrag} · 段位[${careerRankTitle}]`;
+
     this.settlement = {
       victory,
       timeSurvived,
@@ -2354,14 +3397,42 @@ export class GameCore {
       damageGrade,
       bestQuote,
       topQuotes,
+      difficultyLabel,
+      topicTitle: activeTopic ? activeTopic.title : '入职反骨特训',
+      topicMode: this.topicMode,
+      dailyDateKey: this.dailyDateKey,
+      isNewDailyBest,
+      isSeasonalTopic: Boolean(activeTopic?.isSeasonal),
+      dailyStreak: activeStreak,
+      careerRankTitle,
+      battleReportCode,
     };
+
+    const dynamicShareTitle = bestQuote
+      ? `今天我用『${bestQuote.text}』把${bestQuote.bossName ?? '老板'}噎住了！(${bestQuote.damage}伤${bestQuote.grade}级)`
+      : victory
+      ? `我在《字面意思》「${activeTopic ? activeTopic.title : '职场交锋'}」拆碎了老板全部话术，准时下班！`
+      : `老板的「${activeTopic ? activeTopic.title : '职场交锋'}」太能PUA了，快来帮我断章反杀！`;
+    this.bridge.setupShareConfig?.(dynamicShareTitle);
 
     this.bridge.playSound(victory ? 'victory' : 'gameover');
     this.syncBgm();
   }
 
+  private pushParticle(p: Particle): void {
+    if (this.particles.length >= MAX_PARTICLES) {
+      const dropIdx = this.particles.findIndex((item) => item.kind !== 'ring' && item.kind !== 'text');
+      if (dropIdx >= 0) {
+        this.particles.splice(dropIdx, 1);
+      } else {
+        this.particles.shift();
+      }
+    }
+    this.particles.push(p);
+  }
+
   private emitRing(x: number, y: number, color: string, maxRadius: number): void {
-    this.particles.push({
+    this.pushParticle({
       x,
       y,
       vx: 0,
@@ -2401,7 +3472,7 @@ export class GameCore {
     for (let i = 0; i < glitchCount; i++) {
       const dir = i % 2 === 0 ? 1 : -1;
       const spd = (140 + Math.random() * 240) * scale;
-      this.particles.push({
+      this.pushParticle({
         x: x + (Math.random() - 0.5) * 34 * scale,
         y: y + (Math.random() - 0.5) * 42 * scale,
         vx: dir * spd,
@@ -2422,7 +3493,7 @@ export class GameCore {
     for (let i = 0; i < hexCount; i++) {
       const ang = (Math.PI * 2 * i) / hexCount + (Math.random() - 0.5) * 0.4;
       const spd = (95 + Math.random() * 210) * scale;
-      this.particles.push({
+      this.pushParticle({
         x,
         y,
         vx: Math.cos(ang) * spd,
@@ -2443,7 +3514,7 @@ export class GameCore {
     for (let i = 0; i < arcCount; i++) {
       const ang = (Math.PI * 2 * i) / arcCount + (Math.random() - 0.5) * 0.5;
       const spd = (120 + Math.random() * 190) * scale;
-      this.particles.push({
+      this.pushParticle({
         x,
         y,
         vx: Math.cos(ang) * spd,
@@ -2469,7 +3540,7 @@ export class GameCore {
       for (let i = 0; i < codeCount; i++) {
         const ang = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
         const spd = (65 + Math.random() * 105) * scale;
-        this.particles.push({
+        this.pushParticle({
           x: x + (Math.random() - 0.5) * 28 * scale,
           y: y + (Math.random() - 0.5) * 24 * scale,
           vx: Math.cos(ang) * spd,
@@ -2495,10 +3566,11 @@ export class GameCore {
     count: number,
     kind: Particle['kind']
   ): void {
-    for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+    const cappedCount = this.particles.length > MAX_PARTICLES * 0.75 ? Math.min(count, 6) : count;
+    for (let i = 0; i < cappedCount; i++) {
+      const ang = (Math.PI * 2 * i) / cappedCount + (Math.random() - 0.5) * 0.5;
       const spd = 70 + Math.random() * 190;
-      this.particles.push({
+      this.pushParticle({
         x,
         y,
         vx: Math.cos(ang) * spd,
@@ -2523,6 +3595,14 @@ export class GameCore {
     isCrit = false,
     icon?: VectorIconKind
   ): void {
+    if (this.callouts.length >= MAX_CALLOUTS) {
+      const nonCritIdx = this.callouts.findIndex((c) => !c.isCrit);
+      if (nonCritIdx >= 0) {
+        this.callouts.splice(nonCritIdx, 1);
+      } else {
+        this.callouts.shift();
+      }
+    }
     this.callouts.push({
       x,
       y,
@@ -2611,11 +3691,13 @@ export class GameCore {
       if (p.mode === 'undecided') {
         p.mode = 'slice';
         this.bridge.playSound('slash_whoosh');
+        if (this.slashTrail.length >= MAX_SLASH_TRAIL) this.slashTrail.shift();
         this.slashTrail.push({ x: p.startX, y: p.startY, age: 0 });
         this.sliceSegmentAcrossBanners(p.startX, p.startY, x, y, p.slicedTokenIds);
       } else {
         this.sliceSegmentAcrossBanners(p.lastX, p.lastY, x, y, p.slicedTokenIds);
       }
+      if (this.slashTrail.length >= MAX_SLASH_TRAIL) this.slashTrail.shift();
       this.slashTrail.push({ x, y, age: 0 });
     }
 
@@ -2652,16 +3734,23 @@ export class GameCore {
       return;
     }
 
-    // 1. Tap on bottom 「反击句槽」 slot -> remove/return token
+    // 1. Tap on bottom 「反击句槽」 slot -> remove/return token (or shake + warn if locked)
     for (let i = 0; i < this.layout.sentenceSlotRects.length; i++) {
-      if (pointInRect(x, y, this.layout.sentenceSlotRects[i], 6)) {
+      if (pointInRect(x, y, this.layout.sentenceSlotRects[i], 7)) {
+        if (i === this.lockedSlotIndex) {
+          this.lockedSlotShakeTimer = 0.28;
+          this.bridge.playSound('slot_locked');
+          this.bridge.vibrate('light');
+          this.showToast(`第${i + 1}格本波已被锁定！`, '#F43F5E', 1.6);
+          return;
+        }
         this.removeSlotAt(i);
         return;
       }
     }
 
     // 2. Tap on a token inside a falling work-chat message -> pick closest matching tile into 「反击句槽」
-    const tapPad = 4 * this.layout.scale;
+    const tapPad = 6 * this.layout.scale;
     let bestHit: { banner: SentenceBanner; tok: BannerToken; d: number } | null = null;
     for (let i = this.banners.length - 1; i >= 0; i--) {
       const b = this.banners[i];

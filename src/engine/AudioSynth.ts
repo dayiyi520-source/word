@@ -17,7 +17,10 @@ export type SoundName =
   | 'gameover'
   | 'unlock'
   | 'countdown_tick'
-  | 'countdown_go';
+  | 'countdown_go'
+  | 'garbled_shred'
+  | 'weakness_reveal'
+  | 'slot_locked';
 
 export type BgmTrack =
   | 'silent'
@@ -1068,6 +1071,23 @@ export class AudioSynth {
       case 'countdown_go':
         this.tone(ctx, now, 'triangle', 587.33, 880, 0.14, 0.2);
         this.tone(ctx, now + 0.06, 'sine', 880, 1174.66, 0.22, 0.18);
+        break;
+      case 'garbled_shred':
+        // Glitch digital zap + crisp shred snap for clearing interference tiles
+        this.noiseBurst(ctx, now, 0.09, 4600, 0.22);
+        this.tone(ctx, now, 'square', 1120, 320, 0.065, 0.14);
+        this.tone(ctx, now + 0.03, 'sawtooth', 760, 1420, 0.055, 0.1);
+        break;
+      case 'weakness_reveal':
+        // Bright 3-note neon discovery chime when hidden Boss weakness is uncovered
+        this.tone(ctx, now, 'triangle', 587.33, 620, 0.09, 0.17);
+        this.tone(ctx, now + 0.065, 'triangle', 880, 910, 0.1, 0.18);
+        this.tone(ctx, now + 0.13, 'sine', 1174.66, 1318.5, 0.2, 0.2);
+        break;
+      case 'slot_locked':
+        // Crisp metallic padlock clank when tapping a locked slot or invalid garbled tile
+        this.tone(ctx, now, 'triangle', 260, 130, 0.08, 0.2);
+        this.tone(ctx, now + 0.012, 'square', 890, 540, 0.045, 0.08);
         break;
     }
   }

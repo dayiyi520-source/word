@@ -355,6 +355,23 @@ export type BannerSpecialKind = 'normal' | 'mention_all' | 'recalling';
 
 export type BannerTokenFunc = 'blast' | 'freeze' | 'connector';
 
+export type TopicId =
+  | 'pie'
+  | 'rush'
+  | 'blame'
+  | 'friday'
+  | 'layoff'
+  | 'kpi_season'
+  | 'holiday_shift'
+  | 'mid_year_review'
+  | 'eleven_eleven_rush'
+  | 'graduation_job_hunt'
+  | 'annual_bonus_negotiation';
+
+export type SentenceLengthTier = 'short' | 'medium' | 'long';
+
+export type SyntaxRuleMode = 'easy_formal' | 'normal_three' | 'hard_all';
+
 export interface BannerToken {
   id: number;
   text: string;
@@ -362,6 +379,7 @@ export interface BannerToken {
   specialFunc?: BannerTokenFunc;
   isPunct: boolean;
   isKeyword: boolean;
+  isGarbled?: boolean;
   removed: boolean;
   picked: boolean;
   row: number;
@@ -407,6 +425,8 @@ export interface LongSentenceSpec {
   keywords: string[];
   chatTag?: string;
   specialKind?: BannerSpecialKind;
+  lengthTier?: SentenceLengthTier;
+  topicTags?: TopicId[];
 }
 
 export interface SlotTile {
@@ -467,21 +487,48 @@ export interface SlashFlash {
   maxAge: number;
 }
 
+export type BossVisualId = 'supervisor_cui' | 'director_pie' | 'vp_blame' | 'ceo_friday' | 'hr_layoff';
+
 export interface BossWaveSpec {
+  visualId: BossVisualId;
   bossName: string;
   statusHint: string;
   maxShield: number;
   weaknessKind: ShieldWeaknessKind;
   weaknessTag: string;
+  quotes?: string[];
 }
 
 export interface FiredQuoteRecord {
+  id?: string;
   text: string;
   sourceSentence: string;
   comboTitle: string;
   damage: number;
   hitWeakness: boolean;
   grade: 'SSS' | 'S' | 'A' | 'B' | 'C';
+  pinned?: boolean;
+  createdAt?: number;
+  topicTitle?: string;
+  difficultyLabel?: string;
+  bossVisualId?: BossVisualId;
+  bossName?: string;
+  dailyStreak?: number;
+}
+
+export interface RivalReportRecord {
+  id: string;
+  rawCode: string;
+  modeLabel: string;
+  topicTitle: string;
+  difficultyLabel: string;
+  score: number;
+  grade: 'SSS' | 'S' | 'A' | 'B';
+  shieldsBroken: number;
+  dailyStreak?: number;
+  bestQuote?: string;
+  careerRankTitle?: string;
+  importedAt: number;
 }
 
 export interface SettlementSummary {
@@ -499,6 +546,15 @@ export interface SettlementSummary {
   damageGrade: 'SSS' | 'S' | 'A' | 'B';
   bestQuote: FiredQuoteRecord | null;
   topQuotes: FiredQuoteRecord[];
+  difficultyLabel: string;
+  topicTitle: string;
+  topicMode: 'daily' | 'random';
+  dailyDateKey: string;
+  isNewDailyBest: boolean;
+  isSeasonalTopic?: boolean;
+  dailyStreak?: number;
+  careerRankTitle: string;
+  battleReportCode: string;
 }
 
 export interface LayoutMetrics {

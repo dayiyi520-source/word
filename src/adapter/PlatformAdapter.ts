@@ -1,31 +1,32 @@
 import { AudioSynth, BgmTrack, SoundName } from '../engine/AudioSynth';
+import {
+  CanvasInfo,
+  IPlatformAdapter,
+  KeyHandler,
+  ResizeHandler,
+  SafeAreaInsets,
+  TouchHandler,
+  TouchPoint,
+  WheelHandler,
+} from './IPlatformAdapter';
 
-export interface TouchPoint {
-  id: number;
-  x: number;
-  y: number;
-  timestamp: number;
-}
-
-export interface CanvasInfo {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-  width: number;
-  height: number;
-  dpr: number;
-}
-
-export type TouchHandler = (point: TouchPoint) => void;
-export type ResizeHandler = (info: CanvasInfo) => void;
-export type KeyHandler = (key: string) => void;
-export type WheelHandler = (deltaY: number) => void;
+export type {
+  CanvasInfo,
+  IPlatformAdapter,
+  KeyHandler,
+  ResizeHandler,
+  SafeAreaInsets,
+  TouchHandler,
+  TouchPoint,
+  WheelHandler,
+} from './IPlatformAdapter';
 
 /**
  * 平台隔离适配器（Web / 微信小游戏双端对齐接口）
  * 所有 window / document / localStorage / Audio / RAF 调用均收口在此文件。
- * 迁移至微信小游戏时，仅需将内部实现替换为 wx.* API。
+ * 迁移至微信小游戏时，可直接切换为 WeChatPlatformAdapter。
  */
-export class PlatformAdapter {
+export class PlatformAdapter implements IPlatformAdapter {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private audio: AudioSynth;
@@ -42,6 +43,7 @@ export class PlatformAdapter {
   private wheelListeners: WheelHandler[] = [];
 
   private activePointerId: number | null = null;
+  private shareTitle = '《字面意思》把老板的话原封不动甩回去！';
   private cleanupFns: (() => void)[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
@@ -64,6 +66,10 @@ export class PlatformAdapter {
       height: this.height,
       dpr: this.dpr,
     };
+  }
+
+  public getSafeAreaInsets(): SafeAreaInsets {
+    return { top: 0, bottom: 0, left: 0, right: 0 };
   }
 
   public onTouchStart(handler: TouchHandler): () => void {
@@ -217,6 +223,56 @@ export class PlatformAdapter {
     } catch {
       return false;
     }
+  }
+
+  public setupShareConfig(title: string, _imageUrl?: string): void {
+    this.shareTitle = title;
+  }
+
+  public getShareTitle(): string {
+    return this.shareTitle;
+  }
+
+  public preloadAudio(_path: string): Promise<void> {
+    // Web uses procedural AudioSynth synthesis; no external audio fetch needed
+    return Promise.resolve();
+  }
+
+  public async copyText(text: string): Promise<boolean> {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  public async readClipboardText(): Promise<string | null> {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+        const text = await navigator.clipboard.readText();
+        return text && text.trim() ? text.trim() : null;
+      }
+    } catch {
+      // Clipboard read may be denied inside restricted web iframes
+    }
+    return null;
   }
 
   public destroy(): void {

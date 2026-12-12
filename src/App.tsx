@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { PlatformAdapter } from './adapter/PlatformAdapter';
 import { CanvasRenderer } from './engine/CanvasRenderer';
+import { ResourceManager } from './engine/ResourceManager';
 import { GameCore } from './game/GameCore';
 
 export default function App() {
@@ -11,6 +12,7 @@ export default function App() {
     if (!canvas) return;
 
     const adapter = new PlatformAdapter(canvas);
+    const resourceManager = new ResourceManager();
     const { width, height } = adapter.getCanvas();
 
     const core = new GameCore(
@@ -25,6 +27,10 @@ export default function App() {
         vibrate: (level) => adapter.vibrate(level),
         exportSnapshot: (crop) => adapter.exportCanvasSnapshot(crop),
         downloadSnapshot: (url, name) => adapter.triggerShareDownload(url, name),
+        setupShareConfig: (title, imageUrl) => adapter.setupShareConfig(title, imageUrl),
+        copyText: (text) => adapter.copyText(text),
+        readClipboardText: () => adapter.readClipboardText(),
+        getSafeAreaInsets: () => adapter.getSafeAreaInsets(),
       },
       width,
       height
@@ -40,7 +46,16 @@ export default function App() {
     const offBlur = adapter.onBlur(() => core.onWindowBlur());
     const offWheel = adapter.onWheel((deltaY) => core.handleWheel(deltaY));
 
-    core.onAssetsReady();
+    let cancelled = false;
+    void resourceManager
+      .preloadAll({
+        preloadAudio: (path) => adapter.preloadAudio(path),
+      })
+      .then(() => {
+        if (!cancelled) {
+          core.onAssetsReady();
+        }
+      });
 
     let rafId = 0;
     let lastTime = adapter.now();
@@ -59,6 +74,7 @@ export default function App() {
     rafId = adapter.requestFrame(tick);
 
     return () => {
+      cancelled = true;
       adapter.cancelFrame(rafId);
       offTouchStart();
       offTouchMove();
