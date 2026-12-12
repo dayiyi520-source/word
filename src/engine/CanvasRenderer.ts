@@ -482,9 +482,17 @@ export class CanvasRenderer {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
+    const isFriday = Boolean(core.workplaceTopics[core.currentTopicIndex]?.fridayRush);
+    const progress = Math.min(1, core.elapsedSec / Math.max(1, core.matchDurationSec));
+    const clockMin = Math.min(60, Math.round(30 + progress * 30));
+    const clockStr = `17:${String(clockMin === 60 ? 59 : clockMin).padStart(2, '0')}`;
+    const fridayClockLabel = clockMin >= 60 ? '18:00 · 准时下班！' : `周五 ${clockStr} · 冲刺下班`;
+
     const secStr = `${Math.ceil(core.timeLeft)}s`;
     const stripText = inTut
       ? '新手教学关 · 破盾解锁话题'
+      : isFriday
+      ? `${fridayClockLabel} · 破盾 ${core.shieldsBroken}`
       : `${secStr} · 破盾 ${core.shieldsBroken} · 反击 ${core.totalCounters}`;
     const stripColor = inTut
       ? '#6EE7B7'
@@ -4560,7 +4568,7 @@ export class CanvasRenderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = sum.topicMode === 'daily' ? '#34D399' : '#38BDF8';
     ctx.font = `800 ${this.fs(9.2, scale, 8)}px ${FONT_STACK}`;
-    const modeLabel = sum.topicMode === 'daily' ? `今日固定(${sum.dailyDateKey.slice(5)})` : '自由练习';
+    const modeLabel = sum.topicMode === 'daily' ? `今日话题(${sum.dailyDateKey.slice(5)})` : '自由练习';
     const seasonalTag = sum.isSeasonalTopic ? '[限定] ' : '';
     const streakTag = sum.dailyStreak && sum.dailyStreak > 0 ? ` · 打卡连胜${sum.dailyStreak}天` : '';
     const metaLine = `${modeLabel} · ${seasonalTag}${sum.topicTitle} · ${sum.difficultyLabel}模式${streakTag}`;

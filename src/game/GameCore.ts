@@ -338,9 +338,9 @@ export class GameCore {
     {
       id: 'friday',
       title: '周五五点半',
-      subtitle: '后半程加速 1.25x · 标点掉落翻倍（困难限定）',
+      subtitle: '下班冲刺 · 反击推进时间5s · 标点翻倍',
       bossVisualId: 'ceo_friday',
-      minDifficulty: 'hell',
+      minDifficulty: 'normal',
       fridayRush: true,
       dropMult: 1.0,
     },
@@ -993,7 +993,7 @@ export class GameCore {
       : 0;
     this.rotateLobbyQuote();
     const topic = this.workplaceTopics[this.currentTopicIndex];
-    this.showToast(`今日固定话题(${this.dailyDateKey.slice(5)})：${topic.title}`, '#10B981', 2.2, 'sparkle');
+    this.showToast(`今日话题(${this.dailyDateKey.slice(5)})：${topic.title}`, '#10B981', 2.2, 'sparkle');
   }
 
   public unlockTopicsFromLobby(): void {
@@ -1572,18 +1572,14 @@ export class GameCore {
     const { arenaRect, scale } = this.layout;
     const { dropSpeed, bottomDamage } = this.getTierParams();
     const topic = this.getActiveTopic();
-    const inFridayLate = Boolean(topic?.fridayRush && this.elapsedSec >= this.matchDurationSec * 0.5);
+    const inFridayLate = Boolean(topic?.fridayRush && this.elapsedSec >= 20);
 
     // 周五五点半 rule: second half speeds up 1.25x AND doubles punctuation drops!
     const rawTokens = [...spec.tokens];
     if (inFridayLate && this.tutorialStep === 0 && rawTokens.length <= 18) {
-      const extraPunct = Math.random() < 0.55 ? '！' : '？';
-      const commaIdx = rawTokens.indexOf('，');
-      if (commaIdx !== -1 && rawTokens.length <= 17) {
-        rawTokens.splice(commaIdx + 1, 0, extraPunct);
-      } else {
-        rawTokens.push(extraPunct);
-      }
+      const extraPunct = Math.random() < 0.7 ? '！' : '？';
+      rawTokens.push(extraPunct);
+      rawTokens.push(extraPunct);
     }
 
     // Gold tile ("金字") rule: 画饼大会 dramatically boosts gold tile appearance (up to 2 gold tiles)
@@ -3121,6 +3117,18 @@ export class GameCore {
         '催命停顿 0.8s！',
         undefined,
         '#38BDF8',
+        false,
+        'clock'
+      );
+    }
+    if (activeTopic?.fridayRush) {
+      this.timeLeft = Math.max(0, this.timeLeft - 5);
+      this.spawnCallout(
+        this.layout.bossRect.x + this.layout.bossRect.w * 0.5,
+        this.layout.bossRect.y - 12 * this.layout.scale,
+        '时间跳快 5s！',
+        '周五下班冲刺',
+        '#10B981',
         false,
         'clock'
       );
