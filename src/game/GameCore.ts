@@ -2,7 +2,9 @@ import { BgmTrack, SoundName } from '../engine/AudioSynth';
 import {
   BOSS_ARCHETYPES,
   BOSS_DISPATCH_QUOTES,
+  BOSS_FLUSTERED_QUOTES,
   BOSS_HIT_QUOTES,
+  BOSS_PRESSING_QUOTES,
   BOSS_WAVES,
   MENTION_ALL_SENTENCES,
   RECALL_BOMB_SENTENCES,
@@ -260,6 +262,9 @@ export class GameCore {
   public comboCount = 0;
   public maxCombo = 0;
   public reviveUsed = false;
+  public bossGrudge = 0;
+  public bossFlusteredTimer = 0;
+  public consecutiveWeaknessHits = 0;
   public hardAssistUsed = false;
   public hardSlotLockImmune = false;
   public settlementDoubleUsed = false;
@@ -1887,6 +1892,9 @@ export class GameCore {
     const baseTopicMult = isEasy && !topic?.stopOnCounter ? 1.0 : (topic?.dropMult ?? 1.0);
     const topicMult = baseTopicMult * fridayLateMult;
 
+    const flusteredMult = this.bossFlusteredTimer > 0 ? 0.6 : 1.0;
+    const pressingMult = this.endurance / this.maxEndurance < 0.4 ? 1.2 : 1.0;
+
     const rawSpeed = this.isTutorialMatch
       ? 12.5
       : cfg.startSpeed + (cfg.endSpeed - cfg.startSpeed) * easedProgress;
@@ -1898,9 +1906,9 @@ export class GameCore {
       : cfg.startDmg + (cfg.endDmg - cfg.startDmg) * easedProgress;
 
     return {
-      dropSpeed: Math.round(rawSpeed * topicMult * 10) / 10,
-      spawnInterval: Math.max(1.5, Math.round((rawInterval / Math.max(1.0, topicMult * 0.95)) * 10) / 10),
-      bottomDamage: Math.round(rawDmg),
+      dropSpeed: Math.round(rawSpeed * topicMult * flusteredMult * 10) / 10,
+      spawnInterval: Math.max(1.5, Math.round((rawInterval / Math.max(1.0, topicMult * 0.95)) * (this.bossFlusteredTimer > 0 ? 1.8 : 1.0) * 10) / 10),
+      bottomDamage: Math.round(rawDmg * pressingMult),
     };
   }
 
@@ -3590,11 +3598,28 @@ export class GameCore {
         rawDmg = Math.round((rawDmg + resonance.bonusDamage * 0.6) * (1 + (resonance.damageMult - 1) * 0.7));
       }
     } else {
-      rawDmg = 12 + filled.length * 4 + keywordCount * 6;
-      for (const t of filled) {
-        if (t.isPunct) rawDmg += 3;
+      if (this.difficulty === 'hell') {
+        rawDmg = 0;
+        this.bossGrudge = 1;
+        this.bridge.playSound('slot_locked');
+        this.showToast('话柄被抓！错句反被 Boss 利用，下句加速回血！', '#F43F5E', 2.4);
+        this.spawnCallout(
+          this.layout.bossRect.x + this.layout.bossRect.w * 0.5,
+          this.layout.bossRect.y + this.layout.bossRect.h * 0.5,
+          '话柄 +1！',
+          `Boss：“${sentenceStr}？就这？”`,
+          '#F43F5E',
+          true,
+          'warning'
+        );
+      } else if (this.difficulty === 'normal') {
+        rawDmg = 0;
+        this.comboCount = 0;
+        this.bridge.playSound('slot_locked');
+        this.showToast('未成句反击无效，连击已清空！', '#F59E0B', 2.0);
+      } else {
+        rawDmg = 6;
       }
-      rawDmg = Math.max(8, Math.round(rawDmg * (comboMatch?.damageMult ?? 0.45)));
     }
 
     const hitWeakness = checkShieldWeakness(this.bossWeaknessKind, comboMatch, filled);
@@ -3747,6 +3772,7 @@ export class GameCore {
     this.bossMood = p.isBigPoster || combo?.interruptBanner ? 'shocked' : 'hit';
 
     if (p.hitWeakness && !this.bossWeaknessRevealed) {
+      this.consecutiveWeaknessHits += 1;
       this.bossWeaknessRevealed = true;
       this.probedMissWeaknesses = [];
       this.bossQuotePool = this.buildBossQuotePool(
@@ -3764,29 +3790,54 @@ export class GameCore {
         true,
         'burst'
       );
-    } else if (!this.bossWeaknessRevealed && !p.hitWeakness) {
-      const probedKind = combo ? mapComboToWeaknessKind(combo.kind) : null;
-      if (probedKind && probedKind !== this.bossWeaknessKind) {
-        if (!this.probedMissWeaknesses.includes(probedKind)) {
-          this.probedMissWeaknesses.push(probedKind);
+    } else {
+      if (p.hitWeakness) {
+        this.consecutiveWeaknessHits += 1;
+        if (
+          (this.difficulty === 'hell' || this.difficulty === 'normal') &&
+          (this.consecutiveWeaknessHits >= 2 || this.comboCount >= 5)
+        ) {
+          this.bossFlusteredTimer = this.difficulty === 'hell' ? 3.0 : 1.5;
+          this.bossQuote = this.pickRandomBossQuote(BOSS_FLUSTERED_QUOTES, this.bossQuote);
+          this.spawnCallout(
+            this.layout.bossRect.x + this.layout.bossRect.w * 0.5,
+            this.layout.bossRect.y + 10 * this.layout.scale,
+            'Boss 怯场结巴！',
+            '下落速度减缓 & 暂时停发新话术',
+            '#38BDF8',
+            true,
+            'dizzy'
+          );
+          this.bridge.playSound('weakness_reveal');
         }
-        const tells = WEAKNESS_TELL_QUOTES[this.bossWeaknessKind] ?? [];
-        const hintPool = tells.length > 0 ? [...WEAKNESS_BLUFF_QUOTES, ...tells] : WEAKNESS_BLUFF_QUOTES;
-        this.bossQuote = this.pickRandomBossQuote(hintPool, this.bossQuote);
-        this.spawnCallout(
-          this.layout.shieldBubbleRect.x + this.layout.shieldBubbleRect.w * 0.5,
-          this.layout.shieldBubbleRect.y + this.layout.shieldBubbleRect.h + 10 * this.layout.scale,
-          `非弱点 · 排除【${getWeaknessApproachShort(probedKind)}】`,
-          '看老板口癖，换句式试探！',
-          '#F59E0B',
-          false,
-          'warning'
-        );
+      } else {
+        this.consecutiveWeaknessHits = 0;
+      }
+
+      if (!this.bossWeaknessRevealed && !p.hitWeakness) {
+        const probedKind = combo ? mapComboToWeaknessKind(combo.kind) : null;
+        if (probedKind && probedKind !== this.bossWeaknessKind) {
+          if (!this.probedMissWeaknesses.includes(probedKind)) {
+            this.probedMissWeaknesses.push(probedKind);
+          }
+          const tells = WEAKNESS_TELL_QUOTES[this.bossWeaknessKind] ?? [];
+          const hintPool = tells.length > 0 ? [...WEAKNESS_BLUFF_QUOTES, ...tells] : WEAKNESS_BLUFF_QUOTES;
+          this.bossQuote = this.pickRandomBossQuote(hintPool, this.bossQuote);
+          this.spawnCallout(
+            this.layout.shieldBubbleRect.x + this.layout.shieldBubbleRect.w * 0.5,
+            this.layout.shieldBubbleRect.y + this.layout.shieldBubbleRect.h + 10 * this.layout.scale,
+            `非弱点 · 排除【${getWeaknessApproachShort(probedKind)}】`,
+            '看老板口癖，换句式试探！',
+            '#F59E0B',
+            false,
+            'warning'
+          );
+        } else {
+          this.bossQuote = this.pickRandomBossQuote(BOSS_HIT_QUOTES, this.bossQuote);
+        }
       } else {
         this.bossQuote = this.pickRandomBossQuote(BOSS_HIT_QUOTES, this.bossQuote);
       }
-    } else {
-      this.bossQuote = this.pickRandomBossQuote(BOSS_HIT_QUOTES, this.bossQuote);
     }
 
     if (p.isBigPoster) {
