@@ -2085,6 +2085,9 @@ export class CanvasRenderer {
     ctx.setLineDash([]);
     ctx.restore();
 
+    // Boss dispatch track & downward capture funnel bridging top stage -> banner -> slot tray
+    this.drawArenaDispatchTrack(ctx, core, inOverdrive, dangerY);
+
     // Draw falling long sentence banners with clear threat hierarchy
     let primaryThreatId = -1;
     let lowestBottom = -Infinity;
@@ -3093,6 +3096,210 @@ export class CanvasRenderer {
 
     // Prominent Matte Crimson "甩回去！" Button
     this.drawFireButton(ctx, core, fireBtnRect);
+
+    // Compact bottom topic & syntax quick-reference strip
+    const stripTop = fireBtnRect.y + fireBtnRect.h + Math.round(5 * scale);
+    const stripMaxBot = bottomZoneRect.y + bottomZoneRect.h - Math.round(4 * scale);
+    const stripAvailH = stripMaxBot - stripTop;
+    if (stripAvailH >= 19 * scale) {
+      this.drawBottomRuleStrip(ctx, core, {
+        x: sentenceFrameRect.x,
+        y: stripTop,
+        w: sentenceFrameRect.w,
+        h: Math.min(24 * scale, stripAvailH - 2 * scale),
+      });
+    }
+  }
+
+  private drawArenaDispatchTrack(
+    ctx: CanvasRenderingContext2D,
+    core: GameCore,
+    inOverdrive: boolean,
+    dangerY: number
+  ): void {
+    const { arenaRect, scale, sentenceFrameRect } = core.layout;
+    const trackX = arenaRect.x + arenaRect.w * 0.5;
+    const leftRailX = arenaRect.x + 16 * scale;
+    const rightRailX = arenaRect.x + arenaRect.w - 16 * scale;
+
+    ctx.save();
+    // Subtle outer chute rails anchoring the falling zone vertically
+    ctx.strokeStyle = inOverdrive ? 'rgba(0, 245, 212, 0.14)' : 'rgba(148, 163, 184, 0.10)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4 * scale, 6 * scale]);
+    ctx.beginPath();
+    ctx.moveTo(leftRailX, arenaRect.y + 4 * scale);
+    ctx.lineTo(leftRailX, dangerY - 4 * scale);
+    ctx.moveTo(rightRailX, arenaRect.y + 4 * scale);
+    ctx.lineTo(rightRailX, dangerY - 4 * scale);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (core.banners.length === 0) {
+      if (core.state === 'PLAYING') {
+        const pulse = 0.45 + 0.35 * Math.sin(core.totalTime * 5);
+        ctx.strokeStyle = `rgba(56, 189, 248, ${pulse * 0.35})`;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5 * scale, 5 * scale]);
+        ctx.beginPath();
+        ctx.moveTo(trackX, arenaRect.y + 6 * scale);
+        ctx.lineTo(trackX, dangerY - 8 * scale);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#64748B';
+        ctx.font = `800 ${this.fs(9.5, scale, 8)}px ${FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('老板正在派发下一句……', trackX, arenaRect.y + arenaRect.h * 0.46);
+      }
+      ctx.restore();
+      return;
+    }
+
+    const scrollOff = (core.totalTime * 26 * scale) % (18 * scale);
+    let lowestBottom = -Infinity;
+    let lowestCx = trackX;
+
+    for (const b of core.banners) {
+      const bx = b.x + b.w * 0.5;
+      const topGap = b.y - (arenaRect.y + 2 * scale);
+      if (topGap > 10 * scale) {
+        ctx.strokeStyle = inOverdrive ? 'rgba(0, 245, 212, 0.22)' : 'rgba(56, 189, 248, 0.18)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4 * scale, 4 * scale]);
+        ctx.beginPath();
+        ctx.moveTo(bx, arenaRect.y + 2 * scale);
+        ctx.lineTo(bx, b.y - 3 * scale);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Animated dispatch chevrons from top desk down to banner
+        ctx.strokeStyle = inOverdrive ? 'rgba(0, 245, 212, 0.34)' : 'rgba(148, 163, 184, 0.28)';
+        ctx.lineWidth = 1.5;
+        for (let cy = arenaRect.y + 8 * scale + scrollOff; cy < b.y - 6 * scale; cy += 18 * scale) {
+          ctx.beginPath();
+          ctx.moveTo(bx - 4 * scale, cy - 2.5 * scale);
+          ctx.lineTo(bx, cy + 1.5 * scale);
+          ctx.lineTo(bx + 4 * scale, cy - 2.5 * scale);
+          ctx.stroke();
+        }
+      }
+      if (b.y + b.h > lowestBottom) {
+        lowestBottom = b.y + b.h;
+        lowestCx = bx;
+      }
+    }
+
+    // Downward flow bridge from lowest banner to bottom slot tray
+    const botGap = dangerY - (lowestBottom + 4 * scale);
+    if (botGap >= 16 * scale) {
+      const nearDanger = lowestBottom > dangerY - 46 * scale;
+      const trayTargetX = Math.max(
+        sentenceFrameRect.x + 24 * scale,
+        Math.min(sentenceFrameRect.x + sentenceFrameRect.w - 24 * scale, lowestCx)
+      );
+      ctx.strokeStyle = nearDanger
+        ? 'rgba(244, 63, 94, 0.36)'
+        : inOverdrive
+        ? 'rgba(0, 245, 212, 0.22)'
+        : 'rgba(148, 163, 184, 0.18)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4 * scale, 5 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(lowestCx, lowestBottom + 3 * scale);
+      ctx.lineTo(trayTargetX, dangerY - 3 * scale);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (let cy = lowestBottom + 8 * scale + (scrollOff % (16 * scale)); cy < dangerY - 5 * scale; cy += 16 * scale) {
+        ctx.beginPath();
+        ctx.moveTo(trayTargetX - 4 * scale, cy - 2.5 * scale);
+        ctx.lineTo(trayTargetX, cy + 1.5 * scale);
+        ctx.lineTo(trayTargetX + 4 * scale, cy - 2.5 * scale);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawBottomRuleStrip(ctx: CanvasRenderingContext2D, core: GameCore, rect: Rect): void {
+    const { scale } = core.layout;
+    const topic = core.isTutorialMatch ? null : core.workplaceTopics[core.currentTopicIndex];
+
+    let ruleText = '标准模式 · 正装/反问/叠词 · 后2格限标点或金词';
+    let iconName: VectorIconKind = 'sparkle';
+    let accent = '#38BDF8';
+
+    if (core.tutorialStep > 0 || core.isTutorialMatch) {
+      ruleText = '新手特训 · 3格正装句(主+动+标) · 划掉废字点词入槽';
+      iconName = 'scissors';
+      accent = COLORS.neonCyan;
+    } else if (core.difficulty === 'easy') {
+      accent = '#34D399';
+      if (topic?.id === 'pie') {
+        ruleText = '新手·画饼大会 · 金词双倍加分 · 仅正装句(主+动+标)';
+      } else if (topic?.id === 'rush') {
+        ruleText = '新手·连环催 · 命中停顿0.8s · 仅正装句(主+动+标)';
+      } else if (topic?.id === 'blame') {
+        ruleText = '新手·甩锅现场 · 代词高亮+反问爆伤 · 仅正装句';
+      } else if (topic?.id === 'friday') {
+        ruleText = '新手·周五五点半 · 下班时钟护航 · 仅正装句';
+      } else {
+        ruleText = '新手模式 · 3格正装句(主+动+标) · 划废字留主干';
+      }
+    } else {
+      if (topic?.id === 'pie') {
+        ruleText = '标准·画饼大会 · 3句式全开 · 后2格限标点/金词';
+        iconName = 'sparkle';
+        accent = '#FACC15';
+      } else if (topic?.id === 'rush') {
+        ruleText = '标准·连环催 · 命中停顿0.8s · 后2格限标点/金词';
+        iconName = 'bolt';
+        accent = '#38BDF8';
+      } else if (topic?.id === 'blame') {
+        ruleText = '标准·甩锅现场 · Boss怕反问(？) · 划代词+50分';
+        iconName = 'shield';
+        accent = '#C084FC';
+      } else if (topic?.id === 'friday') {
+        ruleText = '标准·周五五点半 · 命中时钟+5s · 40s后标点翻倍';
+        iconName = 'clock';
+        accent = '#FB923C';
+      }
+    }
+
+    ctx.save();
+    this.roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 6 * scale);
+    ctx.fillStyle = '#0F172A';
+    ctx.fill();
+    ctx.strokeStyle = COLORS.inkDark;
+    ctx.lineWidth = OUTER_STROKE_W;
+    ctx.stroke();
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const iconR = 5 * scale;
+    const gap = 5 * scale;
+    const padX = 8 * scale;
+    ctx.font = `800 ${this.fs(9.6, scale, 8)}px ${FONT_STACK}`;
+    const rawW = ctx.measureText(ruleText).width;
+    const availW = Math.max(40, rect.w - padX * 2 - iconR * 2 - gap);
+    const fitScale = rawW > availW && rawW > 0 ? availW / rawW : 1;
+    const totalW = iconR * 2 + gap + rawW * fitScale;
+    const startX = rect.x + (rect.w - totalW) * 0.5;
+    const cy = rect.y + rect.h * 0.5;
+
+    this.drawVectorIcon(ctx, iconName, startX + iconR, cy, iconR, '#FFFFFF', accent);
+    ctx.save();
+    ctx.translate(startX + iconR * 2 + gap, cy + 0.5);
+    if (fitScale < 1) ctx.scale(fitScale, 1);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ruleText, 0, 0);
+    ctx.restore();
+    ctx.restore();
   }
 
   private drawPadlockIcon(

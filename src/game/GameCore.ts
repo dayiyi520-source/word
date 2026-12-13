@@ -963,11 +963,11 @@ export class GameCore {
         durationSec: 60,
         bossCount: 2,
         shieldMult: 0.9,
-        startSpeed: 14.0,
-        endSpeed: 14.0,
+        startSpeed: 14.5,
+        endSpeed: 14.5,
         speedCurveExp: 1.0,
-        startInterval: 4.6,
-        endInterval: 4.6,
+        startInterval: 5.5,
+        endInterval: 5.5,
         startDmg: 9,
         endDmg: 9,
         lengthTier: 'short',
@@ -985,10 +985,10 @@ export class GameCore {
       bossCount: 3,
       shieldMult: 1.0,
       startSpeed: 16.5,
-      endSpeed: 33.0,
+      endSpeed: 25.0,
       speedCurveExp: 0.92,
-      startInterval: 4.2,
-      endInterval: 2.5,
+      startInterval: 5.2,
+      endInterval: 3.4,
       startDmg: 14,
       endDmg: 22,
       lengthTier: 'medium',
@@ -1212,18 +1212,39 @@ export class GameCore {
     const row2H = Math.round(22 * scale);
     const hudBandBot = row2Y + row2H + Math.round(6 * scale);
 
-    const deskApronH = Math.round(18 * scale);
-    const minTopZoneH = hudBandBot - stageY + Math.round(78 * scale) + deskApronH;
-    const topZoneH = Math.max(Math.round(stageH * 0.22), minTopZoneH);
+    const deskApronH = Math.round(16 * scale);
+    const minTopZoneH = hudBandBot - stageY + Math.round(76 * scale) + deskApronH;
+    const topZoneH = Math.max(Math.round(stageH * 0.21), minTopZoneH);
     const safeBottom = isWideDesktop
       ? 0
       : Math.max(
           insetBot,
           stageH / Math.max(1, stageW) >= 1.85
-            ? Math.round(Math.min(18 * scale, stageH * 0.022))
+            ? Math.round(Math.min(16 * scale, stageH * 0.02))
             : Math.round(4 * scale)
         );
-    const bottomZoneH = Math.max(Math.round(stageH * 0.315), Math.round(210 * scale)) + safeBottom;
+    const playerHudTopPad = Math.round(4 * scale);
+    const playerHudH = Math.round(20 * scale);
+    const trayLabelH = Math.round(20 * scale);
+    const trayTopGap = Math.round(2 * scale);
+    const trayH = Math.round(54 * scale);
+    const fireGap = Math.round(6 * scale);
+    const fireBtnH = Math.round(44 * scale);
+    const stripGap = Math.round(5 * scale);
+    const stripH = Math.round(22 * scale);
+    const stripBotPad = Math.round(5 * scale);
+    const bottomZoneH =
+      playerHudTopPad +
+      playerHudH +
+      trayLabelH +
+      trayTopGap +
+      trayH +
+      fireGap +
+      fireBtnH +
+      stripGap +
+      stripH +
+      stripBotPad +
+      safeBottom;
     const arenaH = stageH - topZoneH - bottomZoneH;
 
     const topZoneRect: Rect = { x: stageX, y: stageY, w: stageW, h: topZoneH };
@@ -1277,10 +1298,9 @@ export class GameCore {
       h: shieldBubbleH,
     };
 
-    // Bottom Zone: Player Endurance + Rebel Meters along top defense border -> combo strip -> 5-slot tray -> 甩回去！ button
+    // Bottom Zone: Player Endurance + Rebel Meters along top defense border -> combo strip -> slot tray -> 甩回去！ -> rule strip
     const botPadX = Math.round(12 * scale);
-    const playerHudY = bottomZoneRect.y + Math.round(4 * scale);
-    const playerHudH = Math.round(20 * scale);
+    const playerHudY = bottomZoneRect.y + playerHudTopPad;
     const meterGap = Math.round(8 * scale);
     const endW = Math.round((usableW - meterGap) * 0.52);
     const enduranceRect: Rect = {
@@ -1296,11 +1316,9 @@ export class GameCore {
       h: playerHudH,
     };
 
-    const trayLabelH = Math.round(20 * scale);
-    const trayH = Math.round(Math.min(60 * scale, bottomZoneH * 0.32));
     const sentenceFrameRect: Rect = {
       x: stageX + botPadX,
-      y: playerHudY + playerHudH + trayLabelH + Math.round(2 * scale),
+      y: playerHudY + playerHudH + trayLabelH + trayTopGap,
       w: stageW - botPadX * 2,
       h: trayH,
     };
@@ -1311,7 +1329,7 @@ export class GameCore {
     const totalSlotsW = sentenceFrameRect.w - slotInnerPad * 2 - plusGap * (activeSlots - 1);
     const maxSingleSlotW = activeSlots <= 3 ? Math.round(66 * scale) : Math.floor(totalSlotsW / activeSlots);
     const slotW = Math.min(maxSingleSlotW, Math.floor(totalSlotsW / activeSlots));
-    const slotH = Math.round(sentenceFrameRect.h - 12 * scale);
+    const slotH = Math.round(sentenceFrameRect.h - 10 * scale);
     const slotY = Math.round(sentenceFrameRect.y + (sentenceFrameRect.h - slotH) * 0.5);
     const usedRowW = activeSlots * slotW + Math.max(0, activeSlots - 1) * plusGap;
     const rowStartX = Math.round(sentenceFrameRect.x + (sentenceFrameRect.w - usedRowW) * 0.5);
@@ -1325,12 +1343,10 @@ export class GameCore {
       });
     }
 
-    const remainingBotH = bottomZoneRect.y + bottomZoneRect.h - safeBottom - (sentenceFrameRect.y + sentenceFrameRect.h);
-    const fireBtnH = Math.round(Math.min(52 * scale, Math.max(44 * scale, remainingBotH - Math.round(8 * scale))));
     const fireBtnW = Math.round(Math.min(stageW - botPadX * 2, 300 * scale));
     const fireBtnRect: Rect = {
       x: Math.round(stageX + stageW * 0.5 - fireBtnW * 0.5),
-      y: sentenceFrameRect.y + sentenceFrameRect.h + Math.round(Math.max(4 * scale, (remainingBotH - fireBtnH) * 0.45)),
+      y: sentenceFrameRect.y + sentenceFrameRect.h + fireGap,
       w: fireBtnW,
       h: fireBtnH,
     };
@@ -1425,7 +1441,10 @@ export class GameCore {
         };
       }
       if (this.difficulty === 'normal') {
-        const w = normalWeaknesses[idx % normalWeaknesses.length];
+        const w =
+          activeTopic?.id === 'blame'
+            ? { kind: 'retort' as ShieldWeaknessKind, tag: '怕反问' }
+            : normalWeaknesses[idx % normalWeaknesses.length];
         return {
           ...arch,
           weaknessKind: w.kind,
@@ -1610,7 +1629,7 @@ export class GameCore {
     };
   }
 
-  private spawnBanner(customSpec?: LongSentenceSpec, yRatio = 0.02): void {
+  private spawnBanner(customSpec?: LongSentenceSpec, yRatio = 0.03): void {
     if (this.banners.length >= MAX_ACTIVE_BANNERS) return;
 
     const cfg = this.getDifficultyConfig();
@@ -1771,8 +1790,12 @@ export class GameCore {
     for (const other of this.banners) {
       highestTop = Math.min(highestTop, other.y);
     }
-    if (highestTop < banner.y + banner.h + 16 * scale) {
-      banner.y = Math.max(arenaRect.y + 4, highestTop - banner.h - 16 * scale);
+    if (highestTop < banner.y + banner.h + 14 * scale) {
+      const shiftedY = highestTop - banner.h - 14 * scale;
+      if (shiftedY < arenaRect.y + 2 * scale && !customSpec && this.banners.length > 0) {
+        return;
+      }
+      banner.y = Math.max(arenaRect.y + 2 * scale, shiftedY);
     }
 
     this.banners.push(banner);
@@ -1995,7 +2018,7 @@ export class GameCore {
         this.state = 'PLAYING';
         this.bridge.playSound('countdown_go');
         this.syncBgm();
-        this.spawnBanner(this.tutorialStep > 0 ? TUTORIAL_SENTENCE : this.nextSentenceSpec(), 0.08);
+        this.spawnBanner(this.tutorialStep > 0 ? TUTORIAL_SENTENCE : this.nextSentenceSpec(), 0.04);
         this.emitRing(acx, acy, '#00F5D4', 135 * this.layout.scale);
         this.spawnCallout(
           acx,
@@ -2148,16 +2171,26 @@ export class GameCore {
       }
     }
 
-    // Spawner (paused during Overdrive or Easy tutorial)
+    // Spawner (paused during Overdrive or Easy tutorial, with anti-overlap upper-lane check)
+    const { arenaRect, scale } = this.layout;
     const { spawnInterval, dropSpeed } = this.getTierParams();
     if (!inOverdrive && !inTutorial) {
       this.spawnTimer -= dt;
-      if (this.spawnTimer <= 0 || this.banners.length === 0) {
-        this.spawnBanner();
+      if (this.banners.length === 0) {
+        this.spawnBanner(undefined, 0.03);
         this.spawnTimer = spawnInterval;
+      } else if (this.spawnTimer <= 0) {
+        const highestTop = this.banners.reduce((minY, b) => Math.min(minY, b.y), Infinity);
+        const requiredClearY = arenaRect.y + Math.round(134 * scale);
+        if (highestTop >= requiredClearY) {
+          this.spawnBanner(undefined, 0.03);
+          this.spawnTimer = spawnInterval;
+        } else {
+          this.spawnTimer = 0.45;
+        }
       }
     } else if (inTutorial && this.banners.length === 0 && this.projectiles.length === 0) {
-      this.spawnBanner(TUTORIAL_SENTENCE, 0.14);
+      this.spawnBanner(TUTORIAL_SENTENCE, 0.08);
     } else if (inTutorial && this.tutorialStep === 2 && this.banners.length > 0 && this.projectiles.length === 0) {
       const b0 = this.banners[0];
       const slotTags = new Set<string>();
@@ -2172,15 +2205,14 @@ export class GameCore {
       const hasAnyPunct = slotTags.has('PUNCT') || b0.tokens.some((tk) => !tk.removed && tk.posTag === 'PUNCT');
       if (!hasAnySub || !hasAnyVerb || !hasAnyPunct) {
         this.banners = [];
-        this.spawnBanner(TUTORIAL_SENTENCE, 0.14);
+        this.spawnBanner(TUTORIAL_SENTENCE, 0.08);
         this.showToast('好词切碎啦，重新派发一句给你挑！', '#38BDF8', 1.8);
       }
     }
 
-    // Update falling sentence banners (frozen during Overdrive, gentle hover during Tutorial!)
-    const { arenaRect, scale } = this.layout;
+    // Update falling sentence banners (frozen during Overdrive, gentle hover near slots during Tutorial!)
     const floorY = arenaRect.y + arenaRect.h - 4;
-    const tutorialHoverY = arenaRect.y + Math.max(76 * scale, arenaRect.h * 0.25);
+    const tutorialHoverY = arenaRect.y + Math.max(60 * scale, arenaRect.h * 0.24);
     const minBannerX = arenaRect.x + 6 * scale;
     for (let i = this.banners.length - 1; i >= 0; i--) {
       const b = this.banners[i];
