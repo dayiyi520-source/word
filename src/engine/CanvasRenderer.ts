@@ -1868,12 +1868,13 @@ export class CanvasRenderer {
     // Sweat drops & low-shield panic stress vein
     const shieldPct = core.bossMaxShield > 0 ? core.bossShield / core.bossMaxShield : 1;
     const isLowShield = !overrideMood && shieldPct > 0 && shieldPct <= 0.35 && core.state !== 'LOBBY';
-    const sweatCount = kb > 0.15 || isShocked || isLowShield ? 3 : 1;
+    const isFlustered = !overrideMood && core.bossFlusteredTimer > 0;
+    const sweatCount = kb > 0.15 || isShocked || isLowShield || isFlustered ? 4 : 1;
     for (let s = 0; s < sweatCount; s++) {
       const dir = s % 2 === 0 ? -1 : 1;
       const swX = cx + dir * headR * (1.04 + s * 0.14);
       const swY = headY - headR * (0.25 - s * 0.12) + ((t * (16 + s * 8)) % 7) * scale * 0.4;
-      ctx.fillStyle = '#BAE6FD';
+      ctx.fillStyle = isFlustered ? '#38BDF8' : '#BAE6FD';
       ctx.strokeStyle = COLORS.inkDark;
       ctx.lineWidth = innerInk;
       ctx.beginPath();
@@ -1883,7 +1884,7 @@ export class CanvasRenderer {
       ctx.fill();
       ctx.stroke();
     }
-    if (isLowShield && !isDizzy && !isHit) {
+    if ((isLowShield || core.bossGrudge > 0) && !isDizzy && !isHit) {
       const veinPulse = 1 + Math.sin(t * 16) * 0.12;
       this.drawVectorIcon(
         ctx,
@@ -1891,7 +1892,7 @@ export class CanvasRenderer {
         cx + headR * 0.64,
         headY - headR * 0.62,
         5.2 * scale * veinPulse,
-        '#EF4444',
+        core.bossGrudge > 0 ? '#F43F5E' : '#EF4444',
         '#FFFFFF'
       );
     }
@@ -2153,8 +2154,26 @@ export class CanvasRenderer {
     const row1Y = y + 12.5 * scale;
     ctx.fillText(core.bossName, x + 10 * scale, row1Y);
 
-    const weakTag = isRevealed ? `[${core.bossWeaknessTag}]` : '[暗语试探]';
-    const weakBg = !isRevealed
+    const isPressing = core.endurance / core.maxEndurance < 0.4 && core.state !== 'LOBBY';
+    const isFlustered = core.bossFlusteredTimer > 0;
+    const isGrudge = core.bossGrudge > 0;
+
+    const weakTag = isGrudge
+      ? '[话柄+1·提速15%]'
+      : isFlustered
+      ? `[怯场 ${core.bossFlusteredTimer.toFixed(1)}s]`
+      : isPressing
+      ? '[乘胜追击]'
+      : isRevealed
+      ? `[${core.bossWeaknessTag}]`
+      : '[暗语试探]';
+    const weakBg = isGrudge
+      ? '#DC2626'
+      : isFlustered
+      ? '#0284C7'
+      : isPressing
+      ? '#D97706'
+      : !isRevealed
       ? '#4C1D95'
       : core.bossWeaknessKind === 'retort'
       ? '#6D28D9'
@@ -2202,6 +2221,12 @@ export class CanvasRenderer {
         : '';
     const condText = isShieldBreak
       ? '✓ 护盾已击破！准备迎接下一波话术'
+      : isGrudge
+      ? '对方抓住了你错句的话柄！下落加速15% · 漂亮成句反击即可洗掉'
+      : isFlustered
+      ? '连续弱点暴击！Boss怯场中 · 减速40%且停发话术'
+      : isPressing
+      ? '忍耐度低！Boss乘胜追击(落地伤害+20%) · 拼成句反击破局'
       : willHitWeakness
       ? `✓ 已锁定[${core.bossWeaknessTag}] ×1.55`
       : isRevealed

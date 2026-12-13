@@ -1917,7 +1917,7 @@ export class GameCore {
   }
 
   private spawnBanner(customSpec?: LongSentenceSpec, yRatio = 0.03): void {
-    if (this.banners.length >= MAX_ACTIVE_BANNERS) return;
+    if (this.banners.length >= MAX_ACTIVE_BANNERS || this.bossFlusteredTimer > 0) return;
 
     const cfg = this.getDifficultyConfig();
     let spec: LongSentenceSpec | undefined = customSpec;
@@ -1932,7 +1932,14 @@ export class GameCore {
       } else {
         spec = this.nextSentenceSpec();
       }
-      const quotePool = this.bossQuotePool.length > 0 ? this.bossQuotePool : BOSS_DISPATCH_QUOTES;
+      const isPressing = this.endurance / this.maxEndurance < 0.4;
+      const quotePool = isPressing
+        ? BOSS_PRESSING_QUOTES
+        : this.bossFlusteredTimer > 0
+        ? BOSS_FLUSTERED_QUOTES
+        : this.bossQuotePool.length > 0
+        ? this.bossQuotePool
+        : BOSS_DISPATCH_QUOTES;
       this.bossQuote = this.pickRandomBossQuote(quotePool, this.bossQuote);
     }
 
@@ -2809,6 +2816,9 @@ export class GameCore {
     const cy = this.layout.arenaRect.y + this.layout.arenaRect.h - 16;
     this.emitParticles(cx, cy, '#EF4444', 12, 'spark');
     this.spawnCallout(cx, cy - 14, `-${dmg} 忍耐度`, '老板话术压顶！', '#EF4444');
+    if (this.endurance > 0 && this.endurance / this.maxEndurance < 0.4) {
+      this.bossQuote = this.pickRandomBossQuote(BOSS_PRESSING_QUOTES, this.bossQuote);
+    }
   }
 
   private handleRecallBombExplode(b: SentenceBanner): void {
@@ -2827,6 +2837,9 @@ export class GameCore {
     this.emitParticles(cx, cy, '#EF4444', 18, 'spark');
     this.emitParticles(cx, cy, '#FCA5A5', 10, 'shard');
     this.spawnCallout(cx, cy - 10, `-${dmg} 忍耐度`, '消息撤回自爆！', '#EF4444', true, 'siren');
+    if (this.endurance > 0 && this.endurance / this.maxEndurance < 0.4) {
+      this.bossQuote = this.pickRandomBossQuote(BOSS_PRESSING_QUOTES, this.bossQuote);
+    }
   }
 
   private addRebelEnergy(amount: number): void {
@@ -2880,6 +2893,9 @@ export class GameCore {
     this.bossShield = this.bossMaxShield;
     this.bossShieldTrail = this.bossMaxShield;
     this.bossMood = 'angry';
+    this.bossGrudge = 0;
+    this.consecutiveWeaknessHits = 0;
+    this.bossFlusteredTimer = 0;
 
     // Push back / slow low banners on Boss wave swap so Wave 2 never opens with an unfair instant floor hit
     const { arenaRect, scale } = this.layout;
@@ -3605,12 +3621,16 @@ export class GameCore {
       if (this.difficulty === 'hell') {
         rawDmg = 0;
         this.bossGrudge = 1;
+        const healShield = Math.max(1, Math.round(this.bossMaxShield * 0.05));
+        this.bossShield = Math.min(this.bossMaxShield, this.bossShield + healShield);
+        this.bossQuote = `“${sentenceStr}？好，那就再加两小时！”`;
         this.bridge.playSound('slot_locked');
-        this.showToast('话柄被抓！错句反被 Boss 利用，下句加速回血！', '#F43F5E', 2.4);
+        this.bridge.vibrate('medium');
+        this.showToast(`话柄被抓！Boss 护盾回血 +${healShield} 且下句提速 15%！`, '#F43F5E', 2.6);
         this.spawnCallout(
           this.layout.bossRect.x + this.layout.bossRect.w * 0.5,
           this.layout.bossRect.y + this.layout.bossRect.h * 0.5,
-          '话柄 +1！',
+          `话柄 +1！护盾 +${healShield}`,
           `Boss：“${sentenceStr}？就这？”`,
           '#F43F5E',
           true,
@@ -3649,10 +3669,14 @@ export class GameCore {
     }
 
     this.totalCounters += 1;
-    this.comboCount += 1;
-    this.maxCombo = Math.max(this.maxCombo, this.comboCount);
-    const comboMult = 1 + Math.min(0.55, (this.comboCount - 1) * 0.11);
-    let finalDmg = Math.round(rawDmg * comboMult);
+    if (!isFormedCombo && (this.difficulty === 'normal' || this.difficulty === 'hell')) {
+      this.comboCount = 0;
+    } else {
+      this.comboCount += 1;
+      this.maxCombo = Math.max(this.maxCombo, this.comboCount);
+    }
+    const comboMult = this.comboCount > 0 ? 1 + Math.min(0.55, (this.comboCount - 1) * 0.11) : 1;
+    let finalDmg = rawDmg > 0 ? Math.round(rawDmg * comboMult) : 0;
     if (wasTutorial && this.isTutorialMatch) {
       finalDmg = Math.max(finalDmg, this.bossShield);
     }
@@ -3774,6 +3798,21 @@ export class GameCore {
     this.addMatchScore(p.damage * 10);
     this.bossHitTimer = p.isBigPoster || combo?.interruptBanner ? 0.78 : 0.45;
     this.bossMood = p.isBigPoster || combo?.interruptBanner ? 'shocked' : 'hit';
+
+    // Wash away Boss grudge upon landing a formed counter-attack!
+    if (this.bossGrudge > 0 && combo && combo.kind !== 'normal_counter') {
+      this.bossGrudge = 0;
+      this.spawnCallout(
+        this.layout.arenaRect.x + this.layout.arenaRect.w * 0.5,
+        this.layout.arenaRect.y + 36 * this.layout.scale,
+        '漂亮反击！洗掉话柄',
+        '下落速度恢复正常',
+        '#10B981',
+        true,
+        'sparkle'
+      );
+      this.showToast('漂亮反击！成功洗掉话柄，下落速度恢复正常！', '#10B981', 2.2);
+    }
 
     if (p.hitWeakness && !this.bossWeaknessRevealed) {
       this.consecutiveWeaknessHits += 1;
