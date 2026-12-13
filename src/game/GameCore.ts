@@ -103,13 +103,13 @@ const SAVE_KEY = 'literal_meaning_slice_v3';
 const MATCH_DURATION_SEC = 60;
 const SLOT_COUNT = 5;
 const MAX_ACTIVE_BANNERS = 3;
-const SLICE_THRESHOLD_PX = 10;
+const SLICE_THRESHOLD_PX = 8;
 const PRONOUN_CHARS = new Set(['你', '我', '他', '她', '大', '家', '谁', '们']);
-const MAX_PARTICLES = 96;
+const MAX_PARTICLES = 120;
 const MAX_SCRAPS = 28;
 const MAX_CALLOUTS = 8;
 const MAX_SLASH_FLASHES = 16;
-const MAX_SLASH_TRAIL = 18;
+const MAX_SLASH_TRAIL = 22;
 
 export const DEMO_SYSTEM_QUOTES: FiredQuoteRecord[] = [
   {
@@ -1781,6 +1781,8 @@ export class GameCore {
       pickedCount: 0,
       hitFlash: 0,
       slowTimer: 0,
+      spawnAnim: 1.0,
+      swayPhase: Math.random() * Math.PI * 2,
     };
 
     this.layoutBannerTokens(banner);
@@ -1799,6 +1801,22 @@ export class GameCore {
     }
 
     this.banners.push(banner);
+
+    // Top-desk dispatch micro-dust linking top Boss desk -> falling sentence card
+    const dispatchCx = banner.x + banner.w * 0.5;
+    const dispatchColor =
+      specialKind === 'mention_all' ? '#FB7185' : specialKind === 'recalling' ? '#FBBF24' : '#38BDF8';
+    for (let m = 0; m < 5; m++) {
+      this.emitMote(
+        dispatchCx + (Math.random() - 0.5) * 44 * scale,
+        arenaRect.y + 4 * scale,
+        (Math.random() - 0.5) * 48 * scale,
+        (48 + Math.random() * 52) * scale,
+        dispatchColor,
+        (2.4 + Math.random() * 1.8) * scale,
+        0.34 + Math.random() * 0.14
+      );
+    }
 
     if (specialKind === 'mention_all') {
       this.bridge.playSound('phase_shift');
@@ -2217,8 +2235,13 @@ export class GameCore {
     for (let i = this.banners.length - 1; i >= 0; i--) {
       const b = this.banners[i];
       if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt * 4);
+      if (b.spawnAnim && b.spawnAnim > 0) {
+        b.spawnAnim = Math.max(0, b.spawnAnim - dt * 3.8);
+      }
       for (const tok of b.tokens) {
         if (tok.shakeTimer > 0) tok.shakeTimer = Math.max(0, tok.shakeTimer - dt);
+        if (tok.cutAnim && tok.cutAnim > 0) tok.cutAnim = Math.max(0, tok.cutAnim - dt * 5.2);
+        if (tok.popImpulse && tok.popImpulse > 0) tok.popImpulse = Math.max(0, tok.popImpulse - dt * 6.5);
       }
 
       if (inOverdrive) {
@@ -2233,7 +2256,7 @@ export class GameCore {
       // Horizontal drift after physical chain split
       if (Math.abs(b.vx) > 0.5) {
         b.x += b.vx * dt;
-        b.vx *= Math.pow(0.08, dt);
+        b.vx *= Math.pow(0.06, dt);
         const maxBannerX = Math.max(minBannerX, arenaRect.x + arenaRect.w - b.w - 6 * scale);
         if (b.x < minBannerX) {
           b.x = minBannerX;
@@ -2273,8 +2296,28 @@ export class GameCore {
         b.specialKind === 'mention_all' ? 1.72 : b.specialKind === 'recalling' ? 0.85 : 1.0;
       const targetVy =
         dropSpeed * scale * (1 - trimBonus) * activeSlow * frostMult * b.splitSlowFactor * specialSpeedMult;
-      b.vy += (targetVy - b.vy) * Math.min(1, dt * 5);
+      b.vy += (targetVy - b.vy) * Math.min(1, dt * 7.5);
       b.y += b.vy * dt;
+
+      // Subtle wake motes trailing behind falling banners
+      if (Math.random() < dt * 5.2 && this.particles.length < MAX_PARTICLES - 12) {
+        const dropFrac = (b.y + b.h - arenaRect.y) / Math.max(1, arenaRect.h);
+        const wakeColor =
+          b.freezeTimer > 0
+            ? '#BAE6FD'
+            : b.specialKind === 'mention_all' || dropFrac >= 0.55
+            ? '#FB7185'
+            : '#E7CFA0';
+        this.emitMote(
+          b.x + (0.1 + Math.random() * 0.8) * b.w,
+          b.y + 3 * scale,
+          (Math.random() - 0.5) * 18 * scale,
+          -(14 + Math.random() * 20) * scale,
+          wakeColor,
+          (1.8 + Math.random() * 1.4) * scale,
+          0.36 + Math.random() * 0.16
+        );
+      }
 
       if (b.y + b.h >= floorY) {
         this.handleBannerHitBottom(b);
@@ -2282,10 +2325,46 @@ export class GameCore {
       }
     }
 
-    // Update flying picked tokens (~0.32s: ~0.22s crisp mid-air hover -> swoop into slot)
+    // Soft anti-overlap spring separation between active falling banners
+    if (!inOverdrive && !inTutorial && this.banners.length > 1) {
+      const sorted = [...this.banners].sort((a, b) => a.y - b.y);
+      const minGap = 12 * scale;
+      for (let k = 0; k < sorted.length - 1; k++) {
+        const upper = sorted[k];
+        const lower = sorted[k + 1];
+        const overlap = upper.y + upper.h + minGap - lower.y;
+        if (overlap > 0) {
+          const pushDown = Math.min(overlap * 0.45, 34 * scale * dt);
+          lower.y = Math.min(floorY - lower.h - 2, lower.y + pushDown);
+          upper.vy *= Math.max(0.75, 1 - dt * 2.5);
+        }
+      }
+    }
+
+    // Update flying picked tokens (~0.30s continuous Bezier swoop + breadcrumb motes)
     for (let i = this.flyingTiles.length - 1; i >= 0; i--) {
       const f = this.flyingTiles[i];
-      f.progress += dt * 3.1;
+      const prevStep = Math.floor(f.progress * 8);
+      f.progress += dt * 3.35;
+      const curStep = Math.floor(f.progress * 8);
+      if (f.progress < 1 && curStep > prevStep && this.particles.length < MAX_PARTICLES - 6) {
+        const t = Math.min(1, f.progress);
+        const u = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        const cx = f.ctrlX ?? f.hoverX ?? (f.fromX + f.toX) * 0.5;
+        const cy = f.ctrlY ?? f.hoverY ?? (f.fromY + f.toY) * 0.5;
+        const inv = 1 - u;
+        const bx = inv * inv * f.fromX + 2 * inv * u * cx + u * u * f.toX;
+        const by = inv * inv * f.fromY + 2 * inv * u * cy + u * u * f.toY;
+        this.emitMote(
+          bx + (Math.random() - 0.5) * 5 * scale,
+          by + (Math.random() - 0.5) * 5 * scale,
+          (Math.random() - 0.5) * 24 * scale,
+          (Math.random() - 0.5) * 24 * scale,
+          f.isKeyword ? '#FDE047' : '#38BDF8',
+          (2.2 + Math.random() * 1.4) * scale,
+          0.22
+        );
+      }
       if (f.progress >= 1) {
         this.commitTileToSlot(f.tileData, f.targetSlotIndex);
         this.flyingTiles.splice(i, 1);
@@ -2342,7 +2421,12 @@ export class GameCore {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life += dt;
-      if (pt.kind === 'glitch_bar' || pt.kind === 'cyber_arc' || pt.kind === 'text') {
+      if (pt.kind === 'mote') {
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= Math.pow(0.18, dt);
+        pt.vy = pt.vy * Math.pow(0.18, dt) - 12 * dt;
+      } else if (pt.kind === 'glitch_bar' || pt.kind === 'cyber_arc' || pt.kind === 'text') {
         pt.x += pt.vx * dt;
         pt.y += pt.vy * dt;
         pt.vx *= Math.pow(0.25, dt);
@@ -2375,8 +2459,14 @@ export class GameCore {
     }
 
     for (const t of this.sentenceSlots) {
-      if (t && t.popAnim > 0) {
-        t.popAnim = Math.max(0, t.popAnim - dt * 5);
+      if (!t) continue;
+      if (t.popAnim > 0) {
+        t.popAnim = Math.max(0, t.popAnim - dt * 5.2);
+      }
+      if (t.slideOffsetX && Math.abs(t.slideOffsetX) > 0.3) {
+        t.slideOffsetX *= Math.pow(0.0004, dt);
+      } else if (t.slideOffsetX) {
+        t.slideOffsetX = 0;
       }
     }
   }
@@ -2510,7 +2600,9 @@ export class GameCore {
   private spawnScrapDebris(
     banner: SentenceBanner,
     tok: BannerToken,
-    scrapKind: 'paper' | 'wood' | 'ice'
+    scrapKind: 'paper' | 'wood' | 'ice',
+    slashDx = 1,
+    slashDy = 0
   ): void {
     const absX = banner.x + tok.localX;
     const absY = banner.y + tok.localY;
@@ -2519,6 +2611,11 @@ export class GameCore {
     if (this.splitScraps.length > MAX_SCRAPS - 2) {
       this.splitScraps.splice(0, this.splitScraps.length - (MAX_SCRAPS - 2));
     }
+    // Split perpendicular to swipe vector + slight carry along slash direction
+    const nx = -slashDy;
+    const ny = slashDx;
+    const sep = 115 + Math.random() * 45;
+    const carry = 38;
     this.splitScraps.push(
       {
         x: absX,
@@ -2526,12 +2623,12 @@ export class GameCore {
         w: tok.w * 0.55,
         h: tok.h * 0.75,
         text: tok.text.slice(0, 1),
-        vx: -115 - Math.random() * 45,
-        vy: -95 - Math.random() * 45,
-        rot: -0.15,
-        vRot: -4.4,
+        vx: -Math.abs(nx) * sep * 0.65 - 55 + slashDx * carry,
+        vy: -Math.abs(ny) * sep * 0.45 - 92 + slashDy * carry * 0.4,
+        rot: -0.18,
+        vRot: -4.8,
         age: 0,
-        maxAge: 0.45,
+        maxAge: 0.46,
         color: leftColor,
         kind: scrapKind,
       },
@@ -2541,12 +2638,12 @@ export class GameCore {
         w: tok.w * 0.55,
         h: tok.h * 0.75,
         text: tok.text.slice(1) || '',
-        vx: 115 + Math.random() * 45,
-        vy: -80 - Math.random() * 45,
-        rot: 0.15,
-        vRot: 4.6,
+        vx: Math.abs(nx) * sep * 0.65 + 55 + slashDx * carry,
+        vy: Math.abs(ny) * sep * 0.25 - 78 + slashDy * carry * 0.4,
+        rot: 0.18,
+        vRot: 5.0,
         age: 0,
-        maxAge: 0.45,
+        maxAge: 0.46,
         color: rightColor,
         kind: scrapKind,
       }
@@ -2592,9 +2689,17 @@ export class GameCore {
     const cutIdx = banner.tokens.indexOf(tok);
     tok.removed = true;
     tok.picked = false;
+    tok.cutAnim = 1.0;
     banner.slicedCount += 1;
     banner.hitFlash = 1.0;
     banner.slowTimer = 0.9;
+    // Physical recoil impulse on neighboring surviving tokens
+    if (cutIdx > 0 && !banner.tokens[cutIdx - 1].removed) {
+      banner.tokens[cutIdx - 1].popImpulse = 1.0;
+    }
+    if (cutIdx < banner.tokens.length - 1 && !banner.tokens[cutIdx + 1].removed) {
+      banner.tokens[cutIdx + 1].popImpulse = 1.0;
+    }
     this.score += 20;
     this.cameraShake = Math.max(this.cameraShake, 2.2);
     this.addRebelEnergy(6);
@@ -2637,9 +2742,24 @@ export class GameCore {
 
     const scrapKind: 'paper' | 'wood' | 'ice' =
       tok.specialFunc === 'freeze' ? 'ice' : tok.specialFunc === 'connector' ? 'wood' : 'paper';
-    this.spawnScrapDebris(banner, tok, scrapKind);
+    this.spawnScrapDebris(banner, tok, scrapKind, dx, dy);
     this.emitParticles(cx, cy, '#FFFFFF', 6, 'shard');
-    this.emitParticles(cx, cy, tok.specialFunc === 'freeze' ? '#38BDF8' : '#D69F68', 7, 'spark');
+    this.emitParticles(cx, cy, tok.specialFunc === 'freeze' ? '#38BDF8' : '#D69F68', 6, 'spark');
+    // Directional blade micro-motes along slash vector
+    for (let m = 0; m < 5; m++) {
+      const sign = m % 2 === 0 ? 1 : -1;
+      const spd = (80 + Math.random() * 140) * scale * sign;
+      this.emitMote(
+        cx + dx * sign * 4 * scale,
+        cy + dy * sign * 4 * scale,
+        dx * spd + (Math.random() - 0.5) * 32 * scale,
+        dy * spd + (Math.random() - 0.5) * 32 * scale,
+        tok.specialFunc === 'freeze' ? '#7DD3FC' : '#38BDF8',
+        (2.4 + Math.random() * 1.4) * scale,
+        0.26 + Math.random() * 0.1,
+        '#FFFFFF'
+      );
+    }
 
     if (tok.isGarbled && this.tutorialStep === 0) {
       this.score += 15;
@@ -2737,20 +2857,22 @@ export class GameCore {
     const leftBanner: SentenceBanner = {
       ...banner,
       tokens: leftTokens,
-      vx: -46 * scale,
-      vy: banner.vy * 0.7,
+      vx: -68 * scale,
+      vy: Math.min(banner.vy * 0.4, -24 * scale),
       splitSlowFactor: newSlowFactor,
       hitFlash: 1.0,
+      spawnAnim: 0.45,
     };
 
     const rightBanner: SentenceBanner = {
       ...banner,
       id: this.nextEntityId++,
       tokens: rightTokens,
-      vx: 46 * scale,
-      vy: banner.vy * 0.7,
+      vx: 68 * scale,
+      vy: Math.min(banner.vy * 0.4, -24 * scale),
       splitSlowFactor: newSlowFactor,
       hitFlash: 1.0,
+      spawnAnim: 0.45,
     };
 
     this.layoutBannerTokens(leftBanner, origCenterX - 58 * scale);
@@ -2764,6 +2886,20 @@ export class GameCore {
     this.score += 35;
     this.addRebelEnergy(8);
     this.emitRing(cutX, cutY, '#FACC15', 56 * scale);
+    for (let m = 0; m < 8; m++) {
+      const ang = (Math.PI * 2 * m) / 8 + (Math.random() - 0.5) * 0.35;
+      const spd = (75 + Math.random() * 110) * scale;
+      this.emitMote(
+        cutX,
+        cutY,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        m % 2 === 0 ? '#FDE047' : '#F59E0B',
+        (2.8 + Math.random() * 1.4) * scale,
+        0.34,
+        '#FFFFFF'
+      );
+    }
     this.spawnCallout(cutX, cutY - 10 * scale, '物理断开！速度-30%', undefined, '#FDE047', false, 'scissors');
   }
 
@@ -2825,9 +2961,58 @@ export class GameCore {
     }
   }
 
+  private emitSlotSeatFeedback(slotIndex: number, isKeyword: boolean, prevComboKind: string | null): void {
+    const { sentenceSlotRects, scale } = this.layout;
+    const r = sentenceSlotRects[slotIndex];
+    if (!r) return;
+    const cx = r.x + r.w * 0.5;
+    const cy = r.y + r.h * 0.5;
+    const color = isKeyword ? '#FDE047' : '#00F5D4';
+    this.emitRing(cx, cy, color, 34 * scale, 0.24);
+    for (let m = 0; m < 6; m++) {
+      const ang = (Math.PI * 2 * m) / 6 + (Math.random() - 0.5) * 0.35;
+      const spd = (55 + Math.random() * 85) * scale;
+      this.emitMote(
+        cx,
+        cy,
+        Math.cos(ang) * spd,
+        Math.sin(ang) * spd,
+        color,
+        (2.4 + Math.random() * 1.4) * scale,
+        0.26,
+        '#FFFFFF'
+      );
+    }
+
+    const curCombo = this.activeComboMatch;
+    if (curCombo && curCombo.kind !== 'normal_counter' && curCombo.kind !== prevComboKind) {
+      for (let i = 0; i < sentenceSlotRects.length - 1; i++) {
+        if (this.sentenceSlots[i] && this.sentenceSlots[i + 1]) {
+          const rA = sentenceSlotRects[i];
+          const rB = sentenceSlotRects[i + 1];
+          const midX = (rA.x + rA.w + rB.x) * 0.5;
+          const midY = rA.y + rA.h * 0.5;
+          for (let k = 0; k < 3; k++) {
+            this.emitMote(
+              midX,
+              midY,
+              (Math.random() - 0.5) * 44 * scale,
+              (-30 - Math.random() * 45) * scale,
+              curCombo.accentColor || '#00F5D4',
+              (2.6 + Math.random() * 1.2) * scale,
+              0.32,
+              '#FFFFFF'
+            );
+          }
+        }
+      }
+    }
+  }
+
   private commitTileToSlot(tile: SlotTile, preferredIndex: number): void {
     const limit = this.activeSlotCount;
     const allowBonus = tile.isPunct || tile.isKeyword;
+    const prevComboKind = this.activeComboMatch?.kind ?? null;
     if (
       preferredIndex >= 0 &&
       preferredIndex < limit &&
@@ -2835,17 +3020,19 @@ export class GameCore {
       (preferredIndex < 3 || allowBonus) &&
       !this.sentenceSlots[preferredIndex]
     ) {
-      this.sentenceSlots[preferredIndex] = { ...tile, popAnim: 1.0 };
+      this.sentenceSlots[preferredIndex] = { ...tile, popAnim: 1.0, slideOffsetX: 0 };
       this.bridge.playSound('slot');
       this.refreshActiveCombo();
+      this.emitSlotSeatFeedback(preferredIndex, tile.isKeyword, prevComboKind);
       return;
     }
     const maxSlot = allowBonus ? limit : Math.min(3, limit);
     for (let i = 0; i < maxSlot; i++) {
       if (i !== this.lockedSlotIndex && !this.sentenceSlots[i]) {
-        this.sentenceSlots[i] = { ...tile, popAnim: 1.0 };
+        this.sentenceSlots[i] = { ...tile, popAnim: 1.0, slideOffsetX: 0 };
         this.bridge.playSound('slot');
         this.refreshActiveCombo();
+        this.emitSlotSeatFeedback(i, tile.isKeyword, prevComboKind);
         return;
       }
     }
@@ -2885,6 +3072,14 @@ export class GameCore {
 
     tok.removed = true;
     tok.picked = true;
+    tok.cutAnim = 1.0;
+    const tokIdx = banner.tokens.indexOf(tok);
+    if (tokIdx > 0 && !banner.tokens[tokIdx - 1].removed) {
+      banner.tokens[tokIdx - 1].popImpulse = 0.85;
+    }
+    if (tokIdx < banner.tokens.length - 1 && !banner.tokens[tokIdx + 1].removed) {
+      banner.tokens[tokIdx + 1].popImpulse = 0.85;
+    }
     banner.pickedCount += 1;
     banner.slowTimer = Math.max(banner.slowTimer, 0.55);
     this.score += tok.isKeyword ? 60 : 25;
@@ -2894,19 +3089,45 @@ export class GameCore {
     const cx = banner.x + tok.localX + tok.w * 0.5;
     const cy = banner.y + tok.localY + tok.h * 0.5;
     const r = this.layout.sentenceSlotRects[targetSlot];
+    const toX = r.x + r.w * 0.5;
+    const toY = r.y + r.h * 0.5;
     const sourceSentence = tok.sourceSentence ?? banner.fullText;
 
-    this.emitParticles(cx, cy, tok.isKeyword ? '#FDE047' : '#FACC15', tok.isKeyword ? 14 : 8, 'spark');
+    this.emitParticles(cx, cy, tok.isKeyword ? '#FDE047' : '#FACC15', tok.isKeyword ? 10 : 6, 'spark');
     if (tok.isKeyword) {
       this.spawnCallout(cx, cy - 12, `稀有金字「${tok.text}」`, '反击暴击加成!', '#FDE047', false, 'sparkle');
     }
     const { arenaRect, scale } = this.layout;
+    const arenaMidX = arenaRect.x + arenaRect.w * 0.5;
     const hoverX = Math.max(
       arenaRect.x + 28 * scale,
-      Math.min(arenaRect.x + arenaRect.w - 28 * scale, cx * 0.45 + (r.x + r.w * 0.5) * 0.55)
+      Math.min(arenaRect.x + arenaRect.w - 28 * scale, cx * 0.45 + toX * 0.55)
     );
     const openLowerY = arenaRect.y + arenaRect.h * 0.68;
     const hoverY = Math.max(cy + 20 * scale, Math.min(arenaRect.y + arenaRect.h - 22 * scale, openLowerY));
+    const ctrlX = Math.max(
+      arenaRect.x + 24 * scale,
+      Math.min(arenaRect.x + arenaRect.w - 24 * scale, arenaMidX * 0.34 + (cx + toX) * 0.33)
+    );
+    const ctrlY = Math.min(toY - 30 * scale, Math.max(cy + 26 * scale, (cy + toY) * 0.48));
+
+    // Launch sparks directed toward slot trajectory
+    const ldx = ctrlX - cx;
+    const ldy = ctrlY - cy;
+    const lLen = Math.hypot(ldx, ldy) || 1;
+    for (let m = 0; m < 4; m++) {
+      const spd = (75 + Math.random() * 85) * scale;
+      this.emitMote(
+        cx,
+        cy,
+        (ldx / lLen) * spd + (Math.random() - 0.5) * 40 * scale,
+        (ldy / lLen) * spd + (Math.random() - 0.5) * 35 * scale,
+        tok.isKeyword ? '#FDE047' : '#00F5D4',
+        (2.4 + Math.random() * 1.4) * scale,
+        0.26,
+        '#FFFFFF'
+      );
+    }
 
     this.flyingTiles.push({
       text: tok.text,
@@ -2917,8 +3138,10 @@ export class GameCore {
       fromY: cy,
       hoverX,
       hoverY,
-      toX: r.x + r.w * 0.5,
-      toY: r.y + r.h * 0.5,
+      ctrlX,
+      ctrlY,
+      toX,
+      toY,
       progress: 0,
       targetSlotIndex: targetSlot,
       sourceSentence,
@@ -2929,6 +3152,7 @@ export class GameCore {
         isPunct: tok.isPunct,
         isKeyword: tok.isKeyword,
         popAnim: 1.0,
+        slideOffsetX: 0,
         sourceSentence,
       },
     });
@@ -2944,15 +3168,26 @@ export class GameCore {
     if (!this.sentenceSlots[index]) return;
     const r = this.layout.sentenceSlotRects[index];
     this.sentenceSlots[index] = null;
-    // Compact remaining tiles to the left across unlocked slots only
-    const compacted = this.sentenceSlots.filter((t): t is SlotTile => t !== null);
+    // Compact remaining tiles to the left across unlocked slots with smooth slide offset
+    const keptTiles: { tile: SlotTile; oldX: number }[] = [];
+    for (let i = 0; i < this.activeSlotCount; i++) {
+      const t = this.sentenceSlots[i];
+      if (t) {
+        const sr = this.layout.sentenceSlotRects[i];
+        keptTiles.push({ tile: t, oldX: sr ? sr.x + (t.slideOffsetX ?? 0) : 0 });
+      }
+    }
     this.sentenceSlots = [null, null, null, null, null];
     const allowedIndices: number[] = [];
     for (let i = 0; i < this.activeSlotCount; i++) {
       if (i !== this.lockedSlotIndex) allowedIndices.push(i);
     }
-    for (let k = 0; k < compacted.length && k < allowedIndices.length; k++) {
-      this.sentenceSlots[allowedIndices[k]] = compacted[k];
+    for (let k = 0; k < keptTiles.length && k < allowedIndices.length; k++) {
+      const destIdx = allowedIndices[k];
+      const destRect = this.layout.sentenceSlotRects[destIdx];
+      const moved = keptTiles[k].tile;
+      moved.slideOffsetX = destRect ? keptTiles[k].oldX - destRect.x : 0;
+      this.sentenceSlots[destIdx] = moved;
     }
     this.refreshActiveCombo();
     this.bridge.playSound('tap');
@@ -3577,7 +3812,7 @@ export class GameCore {
     this.particles.push(p);
   }
 
-  private emitRing(x: number, y: number, color: string, maxRadius: number): void {
+  private emitRing(x: number, y: number, color: string, maxRadius: number, maxLife = 0.36): void {
     this.pushParticle({
       x,
       y,
@@ -3586,11 +3821,37 @@ export class GameCore {
       size: 10 * this.layout.scale,
       color,
       life: 0,
-      maxLife: 0.36,
+      maxLife,
       rotation: 0,
       vRot: 0,
       kind: 'ring',
       maxRadius,
+    });
+  }
+
+  private emitMote(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    color: string,
+    size: number,
+    maxLife: number,
+    secondaryColor?: string
+  ): void {
+    this.pushParticle({
+      x,
+      y,
+      vx,
+      vy,
+      size,
+      color,
+      secondaryColor,
+      life: 0,
+      maxLife,
+      rotation: 0,
+      vRot: 0,
+      kind: 'mote',
     });
   }
 
@@ -3842,6 +4103,24 @@ export class GameCore {
         this.sliceSegmentAcrossBanners(p.startX, p.startY, x, y, p.slicedTokenIds);
       } else {
         this.sliceSegmentAcrossBanners(p.lastX, p.lastY, x, y, p.slicedTokenIds);
+      }
+      const segDx = x - p.lastX;
+      const segDy = y - p.lastY;
+      const segLen = Math.hypot(segDx, segDy);
+      if (segLen >= 9 * this.layout.scale && this.particles.length < MAX_PARTICLES - 4) {
+        const nx = -segDy / segLen;
+        const ny = segDx / segLen;
+        const side = Math.random() < 0.5 ? 1 : -1;
+        this.emitMote(
+          (p.lastX + x) * 0.5,
+          (p.lastY + y) * 0.5,
+          nx * side * (28 + Math.random() * 44) * this.layout.scale,
+          ny * side * (28 + Math.random() * 44) * this.layout.scale,
+          '#7DD3FC',
+          (2.1 + Math.random() * 1.1) * this.layout.scale,
+          0.2,
+          '#FFFFFF'
+        );
       }
       if (this.slashTrail.length >= MAX_SLASH_TRAIL) this.slashTrail.shift();
       this.slashTrail.push({ x, y, age: 0 });

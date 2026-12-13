@@ -2336,6 +2336,20 @@ export class CanvasRenderer {
     const flashPulse = isPastHalf ? 0.5 + 0.5 * Math.sin(core.totalTime * 16) : 0;
 
     ctx.save();
+    const spawnAmt = banner.spawnAnim ?? 0;
+    const dropOffset = spawnAmt > 0 ? -14 * scale * spawnAmt * spawnAmt : 0;
+    const sx = spawnAmt > 0 ? 1 + spawnAmt * 0.05 : 1;
+    const sy = spawnAmt > 0 ? 1 - spawnAmt * 0.06 : 1;
+    const tilt = Math.max(-0.045, Math.min(0.045, banner.vx * 0.00045));
+    if (dropOffset !== 0 || sx !== 1 || sy !== 1 || tilt !== 0) {
+      const bCx = x + w * 0.5;
+      const bCy = y + h * 0.5;
+      ctx.translate(bCx, bCy + dropOffset);
+      if (tilt !== 0) ctx.rotate(tilt);
+      if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+      ctx.translate(-bCx, -bCy);
+    }
+
     if (!isPrimaryThreat && !isMentionAll && !isRecalling) {
       ctx.globalAlpha = 0.86;
     }
@@ -2579,8 +2593,10 @@ export class CanvasRenderer {
     const { scale } = core.layout;
     const inOverdrive = core.overdriveTimer > 0;
     const shakeX = tok.shakeTimer > 0 ? Math.sin(core.totalTime * 55) * 3.5 * scale : 0;
+    const imp = tok.popImpulse ?? 0;
+    const bounceY = imp > 0 ? -Math.sin(imp * Math.PI) * 3.5 * scale : 0;
     const x = banner.x + tok.localX + shakeX;
-    const y = banner.y + tok.localY;
+    const y = banner.y + tok.localY + bounceY;
     const w = tok.w;
     const h = tok.h;
 
@@ -2594,11 +2610,33 @@ export class CanvasRenderer {
       ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.setLineDash([]);
+
+      const cutAmt = tok.cutAnim ?? 0;
+      if (cutAmt > 0.02) {
+        const snapScale = 0.88 + cutAmt * 0.22;
+        const tcx = x + w * 0.5;
+        const tcy = y + h * 0.5;
+        ctx.translate(tcx, tcy);
+        ctx.scale(snapScale, snapScale);
+        ctx.globalAlpha = Math.min(1, cutAmt * 0.95);
+        this.roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, 5 * scale);
+        ctx.strokeStyle = tok.picked ? '#FDE047' : '#38BDF8';
+        ctx.lineWidth = 2.0 * scale;
+        ctx.stroke();
+      }
       ctx.restore();
       return;
     }
 
     ctx.save();
+    if (imp > 0.02) {
+      const tcx = x + w * 0.5;
+      const tcy = y + h * 0.5;
+      const bScale = 1 + imp * 0.07;
+      ctx.translate(tcx, tcy);
+      ctx.scale(bScale, bScale);
+      ctx.translate(-tcx, -tcy);
+    }
     const lip = 3 * scale;
     const rad = 6 * scale;
     const isFrozen = banner.freezeTimer > 0;
@@ -3071,7 +3109,8 @@ export class CanvasRenderer {
     ctx.stroke();
     ctx.restore();
 
-    // 3 or 5 Slots + "+" / locked "×" connectors
+    // 3 or 5 Slots + animated "+" / locked "×" synergy connectors
+    const comboReady = Boolean(core.activeComboMatch && core.activeComboMatch.kind !== 'normal_counter');
     for (let i = 0; i < sentenceSlotRects.length; i++) {
       const r = sentenceSlotRects[i];
       const isLocked = i === core.lockedSlotIndex;
@@ -3085,11 +3124,43 @@ export class CanvasRenderer {
         const adjLocked = isLocked || i + 1 === core.lockedSlotIndex;
         const showPlus = !adjLocked && Boolean(tile && core.sentenceSlots[i + 1]);
         ctx.save();
+        if (showPlus && comboReady) {
+          const bridgeAlpha = 0.45 + 0.35 * Math.sin(core.totalTime * 10 + i * 1.1);
+          ctx.strokeStyle = `rgba(0, 245, 212, ${bridgeAlpha})`;
+          ctx.lineWidth = 2.2 * scale;
+          ctx.beginPath();
+          ctx.moveTo(r.x + r.w - 1, plusY);
+          ctx.lineTo(nextR.x + 1, plusY);
+          ctx.stroke();
+        }
         ctx.fillStyle = adjLocked ? '#64748B' : showPlus ? COLORS.neonCyan : '#475569';
         ctx.font = `900 ${this.fs(15, scale, 12)}px ${MONO_STACK}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(adjLocked ? '×' : '+', plusX, plusY);
+        ctx.restore();
+      }
+    }
+
+    // Subtle energy bridge connecting slot tray -> fire button when sentence is ready
+    if (comboReady) {
+      const midX = sentenceFrameRect.x + sentenceFrameRect.w * 0.5;
+      const bridgeTop = sentenceFrameRect.y + sentenceFrameRect.h + 1;
+      const bridgeBot = fireBtnRect.y - 1;
+      if (bridgeBot - bridgeTop >= 4 * scale) {
+        const pulse = 0.45 + 0.45 * Math.sin(core.totalTime * 11);
+        ctx.save();
+        ctx.strokeStyle = `rgba(0, 245, 212, ${pulse * 0.75})`;
+        ctx.lineWidth = 1.8 * scale;
+        const cy = (bridgeTop + bridgeBot) * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(midX - 18 * scale, cy - 1.5 * scale);
+        ctx.lineTo(midX - 13 * scale, cy + 2 * scale);
+        ctx.lineTo(midX - 8 * scale, cy - 1.5 * scale);
+        ctx.moveTo(midX + 8 * scale, cy - 1.5 * scale);
+        ctx.lineTo(midX + 13 * scale, cy + 2 * scale);
+        ctx.lineTo(midX + 18 * scale, cy - 1.5 * scale);
+        ctx.stroke();
         ctx.restore();
       }
     }
@@ -3379,12 +3450,23 @@ export class CanvasRenderer {
     }
 
     if (!tile) {
+      const incoming = core.flyingTiles.find((f) => f.targetSlotIndex === slotIndex);
+      const lockPulse = incoming ? 0.55 + 0.45 * Math.sin(core.totalTime * 18) : 0;
+      const beaconColor = incoming?.isKeyword ? '#FACC15' : COLORS.neonCyan;
+
       this.roundRectPath(ctx, rect.x + 2 * scale, rect.y + 2 * scale, rect.w - 4 * scale, rect.h - 4 * scale, 7 * scale);
-      ctx.fillStyle = '#141D30';
+      ctx.fillStyle = incoming ? '#182640' : '#141D30';
       ctx.fill();
-      ctx.strokeStyle = '#2A3958';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
+      ctx.strokeStyle = incoming ? beaconColor : '#2A3958';
+      ctx.lineWidth = incoming ? 2.0 : 1.6;
+      if (incoming) {
+        ctx.save();
+        ctx.globalAlpha = 0.55 + lockPulse * 0.45;
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.stroke();
+      }
 
       // Ghost role watermark guide: Novice (主/动/标), Standard (主/动/标/加成/加成)
       const ghostLabels3 = ['主', '动', '标'];
@@ -3392,7 +3474,7 @@ export class CanvasRenderer {
       const labelList = core.activeSlotCount <= 3 ? ghostLabels3 : ghostLabels5;
       const ghostText = labelList[slotIndex] ?? '';
       if (ghostText) {
-        ctx.fillStyle = '#33486B';
+        ctx.fillStyle = incoming ? beaconColor : '#33486B';
         ctx.font = `800 ${this.fs(11, scale, 9.2)}px ${FONT_STACK}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -3403,8 +3485,11 @@ export class CanvasRenderer {
       return;
     }
 
-    const popScale = 1 + tile.popAnim * 0.14;
-    const cx = rect.x + rect.w * 0.5;
+    const slideX = tile.slideOffsetX ?? 0;
+    const drawX = rect.x + slideX;
+    const p = tile.popAnim;
+    const popScale = p > 0 ? 1 + Math.sin((1 - p) * Math.PI * 2.2) * p * 0.16 : 1;
+    const cx = drawX + rect.w * 0.5;
     const cy = rect.y + rect.h * 0.5;
     ctx.translate(cx, cy);
     ctx.scale(popScale, popScale);
@@ -3412,23 +3497,23 @@ export class CanvasRenderer {
 
     const lip = 3.5 * scale;
     const rad = 8 * scale;
-    this.roundRectPath(ctx, rect.x, rect.y + lip, rect.w, rect.h - lip * 0.4, rad);
+    this.roundRectPath(ctx, drawX, rect.y + lip, rect.w, rect.h - lip * 0.4, rad);
     ctx.fillStyle = tile.isKeyword ? '#B45309' : COLORS.kraftTileLip;
     ctx.fill();
 
-    this.roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h - lip, rad);
+    this.roundRectPath(ctx, drawX, rect.y, rect.w, rect.h - lip, rad);
     ctx.fillStyle = tile.isKeyword ? '#FDE047' : COLORS.kraftTileTop;
     ctx.fill();
 
     ctx.save();
     ctx.clip();
     ctx.fillStyle = tile.isKeyword ? '#EAB308' : COLORS.kraftTileBot;
-    ctx.fillRect(rect.x, rect.y + (rect.h - lip) * 0.72, rect.w, (rect.h - lip) * 0.28);
-    ctx.fillRect(rect.x + rect.w - 4 * scale, rect.y, 4 * scale, rect.h - lip);
-    this.drawKraftGrain(ctx, rect.x, rect.y, rect.w, rect.h - lip, tile.text.charCodeAt(0) || 19, scale);
+    ctx.fillRect(drawX, rect.y + (rect.h - lip) * 0.72, rect.w, (rect.h - lip) * 0.28);
+    ctx.fillRect(drawX + rect.w - 4 * scale, rect.y, 4 * scale, rect.h - lip);
+    this.drawKraftGrain(ctx, drawX, rect.y, rect.w, rect.h - lip, tile.text.charCodeAt(0) || 19, scale);
     ctx.restore();
 
-    this.roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h - lip, rad);
+    this.roundRectPath(ctx, drawX, rect.y, rect.w, rect.h - lip, rad);
     ctx.strokeStyle = COLORS.inkDark;
     ctx.lineWidth = OUTER_STROKE_W;
     ctx.stroke();
@@ -3448,7 +3533,7 @@ export class CanvasRenderer {
     this.drawPosMicroTag(ctx, tile.posTag, cx, rect.y + rect.h - lip - 1.5 * scale, rect.w - 6 * scale, scale);
 
     if (tile.isKeyword) {
-      this.drawVectorIcon(ctx, 'sparkle', rect.x + rect.w - 6.5 * scale, rect.y + 6.5 * scale, 4.2 * scale, '#FFFFFF', '#FDE047');
+      this.drawVectorIcon(ctx, 'sparkle', drawX + rect.w - 6.5 * scale, rect.y + 6.5 * scale, 4.2 * scale, '#FFFFFF', '#FDE047');
     }
 
     ctx.restore();
@@ -3569,62 +3654,84 @@ export class CanvasRenderer {
     const { scale } = core.layout;
     for (const f of core.flyingTiles) {
       const t = Math.min(1, f.progress);
-      const hx = f.hoverX ?? (f.fromX + f.toX) * 0.5;
-      const hy = f.hoverY ?? Math.max(f.fromY + 26 * scale, (f.fromY + f.toY) * 0.52);
+      const easeU = (val: number) =>
+        val < 0.5 ? 4 * val * val * val : 1 - Math.pow(-2 * val + 2, 3) / 2;
+      const cx = f.ctrlX ?? f.hoverX ?? (f.fromX + f.toX) * 0.5;
+      const cy = f.ctrlY ?? f.hoverY ?? Math.max(f.fromY + 26 * scale, (f.fromY + f.toY) * 0.52);
 
-      let x = f.fromX;
-      let y = f.fromY;
-      let tileScale = 1;
-      // Phase 1 (0 -> 0.62): pop & float in the open half-screen so player sees extracted word + POS tag
-      // Phase 2 (0.62 -> 1.0): swoop crisply into bottom counter slot
-      if (t < 0.62) {
-        const p1 = t / 0.62;
-        const popEase = 1 - Math.pow(1 - Math.min(1, p1 * 1.45), 3);
-        const bob = Math.sin(p1 * Math.PI * 2) * 3.5 * scale;
-        x = f.fromX + (hx - f.fromX) * popEase;
-        y = f.fromY + (hy - f.fromY) * popEase + bob;
-        tileScale = 1 + 0.24 * Math.sin(Math.min(1, p1 * 1.3) * Math.PI * 0.5);
-      } else {
-        const p2 = (t - 0.62) / 0.38;
-        const swoopEase = p2 * p2 * (3 - 2 * p2);
-        const arc = Math.sin(p2 * Math.PI) * 14 * scale;
-        x = hx + (f.toX - hx) * swoopEase;
-        y = hy + (f.toY - hy) * swoopEase - arc;
-        tileScale = 1.24 - 0.24 * swoopEase;
-      }
+      const evalQuad = (u: number) => {
+        const inv = 1 - u;
+        return {
+          x: inv * inv * f.fromX + 2 * inv * u * cx + u * u * f.toX,
+          y: inv * inv * f.fromY + 2 * inv * u * cy + u * u * f.toY,
+        };
+      };
+
+      const u = easeU(t);
+      const pos = evalQuad(u);
+      const x = pos.x;
+      const y = pos.y;
+      const tileScale = 1 + Math.sin(u * Math.PI) * 0.24;
+      const bankRot = Math.sin(u * Math.PI) * Math.max(-0.18, Math.min(0.18, (f.toX - f.fromX) * 0.0011));
 
       const w = Math.max(36 * scale, f.text.length * 14 * scale + 14 * scale);
       const h = 36 * scale;
 
       ctx.save();
-      // Glowing trail from origin -> hover -> current position
-      ctx.globalAlpha = 0.42;
+      // 1. Subtle magnetic target lock-on line from flying tile straight to slot
+      ctx.globalAlpha = 0.26 * (1 - u * 0.4);
+      ctx.strokeStyle = f.isKeyword ? '#FDE047' : COLORS.neonCyan;
+      ctx.lineWidth = 1.6 * scale;
+      ctx.setLineDash([4 * scale, 4 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(f.toX, f.toY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 2. Smooth tapered quadratic Bezier energy ribbon from origin -> current tile
+      ctx.globalAlpha = 0.48;
       ctx.strokeStyle = f.isKeyword ? '#FDE047' : '#38BDF8';
-      ctx.lineWidth = 4.5 * scale;
+      ctx.lineWidth = (4.2 * (1 - u * 0.25)) * scale;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      if (t < 0.62) {
-        ctx.moveTo(f.fromX, f.fromY);
-        ctx.lineTo(x, y);
-      } else {
-        ctx.moveTo(hx, hy);
-        ctx.quadraticCurveTo((hx + f.toX) * 0.5, Math.min(hy, f.toY) - 18 * scale, x, y);
+      ctx.moveTo(f.fromX, f.fromY);
+      const subSteps = 6;
+      for (let s = 1; s <= subSteps; s++) {
+        const pt = evalQuad((u * s) / subSteps);
+        ctx.lineTo(pt.x, pt.y);
       }
       ctx.stroke();
 
-      ctx.globalAlpha = 1;
-      ctx.translate(x, y);
-      ctx.scale(tileScale, tileScale);
-
-      // Crisp thin hover rim while floating in open arena
-      if (t < 0.62) {
+      // 3. Two translucent ghost afterimages trailing along the Bezier curve
+      for (let g = 2; g >= 1; g--) {
+        const gt = Math.max(0, t - g * 0.075);
+        if (gt <= 0.01) continue;
+        const gu = easeU(gt);
+        const gPos = evalQuad(gu);
+        const gScale = 1 + Math.sin(gu * Math.PI) * 0.2;
         ctx.save();
-        ctx.strokeStyle = f.isKeyword ? '#FACC15' : COLORS.neonCyan;
-        ctx.lineWidth = 1.6;
-        this.roundRectPath(ctx, -w * 0.5 - 3 * scale, -h * 0.5 - 3 * scale, w + 6 * scale, h + 6 * scale, 9 * scale);
-        ctx.stroke();
+        ctx.globalAlpha = g === 1 ? 0.28 : 0.14;
+        ctx.translate(gPos.x, gPos.y);
+        ctx.scale(gScale, gScale);
+        this.roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, 7 * scale);
+        ctx.fillStyle = f.isKeyword ? '#FDE047' : COLORS.neonCyan;
+        ctx.fill();
         ctx.restore();
       }
+
+      ctx.globalAlpha = 1;
+      ctx.translate(x, y);
+      if (bankRot !== 0) ctx.rotate(bankRot);
+      ctx.scale(tileScale, tileScale);
+
+      // Crisp luminous rim during flight
+      ctx.save();
+      ctx.strokeStyle = f.isKeyword ? '#FACC15' : COLORS.neonCyan;
+      ctx.lineWidth = 1.6;
+      this.roundRectPath(ctx, -w * 0.5 - 3 * scale, -h * 0.5 - 3 * scale, w + 6 * scale, h + 6 * scale, 9 * scale);
+      ctx.stroke();
+      ctx.restore();
 
       this.roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, 7 * scale);
       ctx.fillStyle = f.isKeyword ? '#FDE047' : COLORS.kraftTileTop;
@@ -3855,6 +3962,31 @@ export class CanvasRenderer {
         ctx.strokeText(txt, 0, 0);
         ctx.fillStyle = pt.color;
         ctx.fillText(txt, 0, 0);
+      } else if (pt.kind === 'mote') {
+        const r = pt.size * (1 - p * 0.35);
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.34;
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.25);
+        ctx.lineTo(r * 1.25, 0);
+        ctx.lineTo(0, r * 1.25);
+        ctx.lineTo(-r * 1.25, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        if (pt.secondaryColor) {
+          ctx.fillStyle = pt.secondaryColor;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else {
         ctx.rotate(pt.rotation);
         ctx.fillStyle = pt.color;

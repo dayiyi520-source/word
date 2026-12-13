@@ -140,7 +140,7 @@ export interface Particle {
   text?: string;
   rotation: number;
   vRot: number;
-  kind: 'shard' | 'spark' | 'text' | 'ring' | 'glitch_bar' | 'hex_shard' | 'cyber_arc';
+  kind: 'shard' | 'spark' | 'text' | 'ring' | 'glitch_bar' | 'hex_shard' | 'cyber_arc' | 'mote';
   maxRadius?: number;
 }
 
@@ -389,6 +389,8 @@ export interface BannerToken {
   w: number;
   h: number;
   shakeTimer: number;
+  cutAnim?: number;
+  popImpulse?: number;
   sourceSentence?: string;
 }
 
@@ -417,6 +419,8 @@ export interface SentenceBanner {
   pickedCount: number;
   hitFlash: number;
   slowTimer: number;
+  spawnAnim?: number;
+  swayPhase?: number;
 }
 
 export interface LongSentenceSpec {
@@ -436,6 +440,7 @@ export interface SlotTile {
   isPunct: boolean;
   isKeyword: boolean;
   popAnim: number;
+  slideOffsetX?: number;
   sourceSentence?: string;
 }
 
@@ -464,6 +469,8 @@ export interface FlyingTileAnim {
   fromY: number;
   hoverX?: number;
   hoverY?: number;
+  ctrlX?: number;
+  ctrlY?: number;
   toX: number;
   toY: number;
   progress: number;
