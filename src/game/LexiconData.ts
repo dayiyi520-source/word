@@ -1229,7 +1229,7 @@ export function evaluateSentenceCombo(
     } else if (firstPos === 'SUB' && posSeq.includes('VERB') && !posSeq.includes('PUNCT')) {
       nextHint = '最后点紫色【标】「！」成句';
     } else if (firstPos !== 'SUB') {
-      nextHint = '轻松仅开正装句：退回先放【主】字';
+      nextHint = '新手仅开正装句：退回先放【主】字';
     }
   } else {
     if (firstPos === 'SUB' && !posSeq.includes('VERB')) {
@@ -1247,7 +1247,7 @@ export function evaluateSentenceCombo(
     } else if (allowSlacker && firstPos === 'VERB' && posSeq.includes('SUB') && !posSeq.includes('PUNCT')) {
       nextHint = '再点 标 → 摆烂回击';
     } else if (!allowSlacker && firstPos === 'VERB' && hasOrderedAfterStart('SUB', 'PUNCT')) {
-      nextHint = '摆烂句仅困难开放 · 改用正装/反问/叠词';
+      nextHint = '当前开放正装 / 反问 / 叠词三种句式';
     }
   }
 

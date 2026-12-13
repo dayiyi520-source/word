@@ -514,6 +514,7 @@ export interface FiredQuoteRecord {
   bossVisualId?: BossVisualId;
   bossName?: string;
   dailyStreak?: number;
+  isDemo?: boolean;
 }
 
 export interface RivalReportRecord {
@@ -533,6 +534,7 @@ export interface RivalReportRecord {
 
 export interface SettlementSummary {
   victory: boolean;
+  isTutorial?: boolean;
   timeSurvived: number;
   shieldsBroken: number;
   totalCounters: number;
