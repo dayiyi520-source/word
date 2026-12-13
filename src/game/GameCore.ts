@@ -1554,6 +1554,9 @@ export class GameCore {
     this.comboCount = 0;
     this.maxCombo = 0;
     this.reviveUsed = false;
+    this.bossGrudge = 0;
+    this.bossFlusteredTimer = 0;
+    this.consecutiveWeaknessHits = 0;
     this.hardAssistUsed = false;
     this.hardSlotLockImmune = false;
     this.settlementDoubleUsed = false;
@@ -1894,6 +1897,7 @@ export class GameCore {
 
     const flusteredMult = this.bossFlusteredTimer > 0 ? 0.6 : 1.0;
     const pressingMult = this.endurance / this.maxEndurance < 0.4 ? 1.2 : 1.0;
+    const grudgeSpeedMult = this.bossGrudge > 0 ? 1.15 : 1.0;
 
     const rawSpeed = this.isTutorialMatch
       ? 12.5
@@ -1906,7 +1910,7 @@ export class GameCore {
       : cfg.startDmg + (cfg.endDmg - cfg.startDmg) * easedProgress;
 
     return {
-      dropSpeed: Math.round(rawSpeed * topicMult * flusteredMult * 10) / 10,
+      dropSpeed: Math.round(rawSpeed * topicMult * flusteredMult * grudgeSpeedMult * 10) / 10,
       spawnInterval: Math.max(1.5, Math.round((rawInterval / Math.max(1.0, topicMult * 0.95)) * (this.bossFlusteredTimer > 0 ? 1.8 : 1.0) * 10) / 10),
       bottomDamage: Math.round(rawDmg * pressingMult),
     };
