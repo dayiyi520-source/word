@@ -1,4 +1,5 @@
 import { BgmTrack, SoundName } from '../engine/AudioSynth';
+import { RewardedAdPlacement, RewardedAdResult } from '../game/types';
 
 export interface TouchPoint {
   id: number;
@@ -89,6 +90,7 @@ export interface IPlatformAdapter {
   preloadAudio?(path: string): Promise<void>;
   copyText?(text: string): Promise<boolean>;
   readClipboardText?(): Promise<string | null>;
+  showRewardedAd?(placement: RewardedAdPlacement): Promise<RewardedAdResult>;
 
   destroy(): void;
 }

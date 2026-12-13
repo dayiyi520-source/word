@@ -31,6 +31,7 @@ export default function App() {
         copyText: (text) => adapter.copyText(text),
         readClipboardText: () => adapter.readClipboardText(),
         getSafeAreaInsets: () => adapter.getSafeAreaInsets(),
+        showRewardedAd: (placement) => adapter.showRewardedAd(placement),
       },
       width,
       height

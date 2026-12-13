@@ -1,4 +1,5 @@
 import { BgmTrack, SoundName } from '../engine/AudioSynth';
+import { RewardedAdPlacement, RewardedAdResult } from '../game/types';
 import {
   CanvasInfo,
   CanvasSurface,
@@ -34,6 +35,7 @@ interface WxAudioInstance {
 export interface WeChatAdapterOptions {
   audioBasePath?: string;
   shareTitle?: string;
+  rewardedAdUnitId?: string | Partial<Record<RewardedAdPlacement, string>>;
 }
 
 /**
@@ -65,6 +67,16 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
   private audioBasePath: string;
   private shareTitle: string;
   private shareImageUrl?: string;
+  private rewardedAdUnitId?: string | Partial<Record<RewardedAdPlacement, string>>;
+  private rewardedAdPool = new Map<string, {
+    load(): Promise<void>;
+    show(): Promise<void>;
+    onClose(cb: (res?: { isEnded?: boolean }) => void): void;
+    offClose?(cb: (res?: { isEnded?: boolean }) => void): void;
+    onError(cb: (err: unknown) => void): void;
+    offError?(cb: (err: unknown) => void): void;
+    destroy?(): void;
+  }>();
 
   private onWxTouchStart?: (e: WxTouchEvent) => void;
   private onWxTouchMove?: (e: WxTouchEvent) => void;
@@ -78,6 +90,7 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
     }
     this.audioBasePath = options.audioBasePath ?? 'assets/audio';
     this.shareTitle = options.shareTitle ?? '《字面意思》把老板的话原封不动甩回去！';
+    this.rewardedAdUnitId = options.rewardedAdUnitId;
 
     this.canvas = wx.createCanvas() as CanvasSurface;
     const context = this.canvas.getContext('2d', { alpha: false });
@@ -394,6 +407,59 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
     });
   }
 
+  public showRewardedAd(placement: RewardedAdPlacement): Promise<RewardedAdResult> {
+    const unitId =
+      typeof this.rewardedAdUnitId === 'string'
+        ? this.rewardedAdUnitId
+        : this.rewardedAdUnitId?.[placement];
+    if (!unitId || typeof wx.createRewardedVideoAd !== 'function') {
+      return Promise.resolve({ rewarded: false, reason: 'simulate_in_canvas' });
+    }
+
+    return new Promise((resolve) => {
+      try {
+        let ad = this.rewardedAdPool.get(unitId);
+        if (!ad) {
+          ad = wx.createRewardedVideoAd({ adUnitId: unitId });
+          if (ad) this.rewardedAdPool.set(unitId, ad);
+        }
+        if (!ad) {
+          resolve({ rewarded: false, reason: 'simulate_in_canvas' });
+          return;
+        }
+        let settled = false;
+        const cleanup = () => {
+          ad?.offClose?.(onClose);
+          ad?.offError?.(onError);
+        };
+        const onClose = (res?: { isEnded?: boolean }) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          const ended = !res || Boolean(res.isEnded);
+          resolve({ rewarded: ended, cancelled: !ended });
+        };
+        const onError = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve({ rewarded: false, reason: 'ad_error' });
+        };
+        ad.onClose(onClose);
+        ad.onError(onError);
+        ad.show().catch(() => {
+          ad?.load()
+            .then(() => ad?.show())
+            .catch(() => {
+              onError();
+            });
+        });
+      } catch {
+        resolve({ rewarded: false, reason: 'simulate_in_canvas' });
+      }
+    });
+  }
+
   public destroy(): void {
     try {
       if (this.onWxTouchStart && typeof wx.offTouchStart === 'function') {
@@ -422,6 +488,8 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
     this.bgmAudio = null;
     this.sfxPool.forEach((clip) => clip.destroy());
     this.sfxPool.clear();
+    this.rewardedAdPool.forEach((ad) => ad.destroy?.());
+    this.rewardedAdPool.clear();
 
     this.touchStartListeners = [];
     this.touchMoveListeners = [];

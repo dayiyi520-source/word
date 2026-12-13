@@ -1229,7 +1229,7 @@ export function evaluateSentenceCombo(
     } else if (firstPos === 'SUB' && posSeq.includes('VERB') && !posSeq.includes('PUNCT')) {
       nextHint = '最后点紫色【标】「！」成句';
     } else if (firstPos !== 'SUB') {
-      nextHint = '新手仅开正装句：退回先放【主】字';
+      nextHint = '轻松仅开正装句：退回先放【主】字';
     }
   } else {
     if (firstPos === 'SUB' && !posSeq.includes('VERB')) {
@@ -1386,7 +1386,7 @@ export function getWeaknessProgressHint(
 ): { hit: boolean; hint: string } {
   const hit = checkShieldWeakness(weakness, combo, filled);
   if (hit) {
-    return { hit: true, hint: revealed ? '已命中弱点 ×1.65' : '识破隐藏弱点！×1.65' };
+    return { hit: true, hint: revealed ? '已命中弱点 ×1.55' : '识破隐藏弱点！×1.55' };
   }
   if (!revealed) {
     return { hit: false, hint: '识破线索：观察老板口癖试探出招' };

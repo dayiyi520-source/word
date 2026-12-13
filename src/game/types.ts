@@ -321,7 +321,8 @@ export type VectorIconKind =
   | 'flame'
   | 'siren'
   | 'shield'
-  | 'scissors';
+  | 'scissors'
+  | 'ad_video';
 
 export type WordPosTag = 'SUB' | 'VERB' | 'PUNCT';
 
@@ -531,7 +532,7 @@ export interface RivalReportRecord {
   topicTitle: string;
   difficultyLabel: string;
   score: number;
-  grade: 'SSS' | 'S' | 'A' | 'B';
+  grade: 'SSS' | 'S' | 'A' | 'B' | 'C';
   shieldsBroken: number;
   dailyStreak?: number;
   bestQuote?: string;
@@ -539,10 +540,23 @@ export interface RivalReportRecord {
   importedAt: number;
 }
 
+export type MatchOutcome = 'victory' | 'overtime_fail' | 'collapse_fail';
+
+export type RewardedAdPlacement = 'revive_overtime' | 'hard_intel_unlock' | 'settlement_double';
+
+export interface RewardedAdResult {
+  rewarded: boolean;
+  cancelled?: boolean;
+  reason?: string;
+}
+
 export interface SettlementSummary {
   victory: boolean;
+  outcome: MatchOutcome;
   isTutorial?: boolean;
   timeSurvived: number;
+  earlyLeaveSec?: number;
+  earlyLeaveBonus?: number;
   shieldsBroken: number;
   totalCounters: number;
   maxCombo: number;
@@ -550,9 +564,11 @@ export interface SettlementSummary {
   bestScore: number;
   isNewBest: boolean;
   canRevive: boolean;
+  doubleScoreAvailable?: boolean;
+  doubleScoreUsed?: boolean;
   rankTitle: string;
   verdict: string;
-  damageGrade: 'SSS' | 'S' | 'A' | 'B';
+  damageGrade: 'SSS' | 'S' | 'A' | 'B' | 'C';
   bestQuote: FiredQuoteRecord | null;
   topQuotes: FiredQuoteRecord[];
   difficultyLabel: string;

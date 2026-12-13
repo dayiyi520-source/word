@@ -1,4 +1,5 @@
 import { AudioSynth, BgmTrack, SoundName } from '../engine/AudioSynth';
+import { RewardedAdPlacement, RewardedAdResult } from '../game/types';
 import {
   CanvasInfo,
   IPlatformAdapter,
@@ -273,6 +274,10 @@ export class PlatformAdapter implements IPlatformAdapter {
       // Clipboard read may be denied inside restricted web iframes
     }
     return null;
+  }
+
+  public showRewardedAd(_placement: RewardedAdPlacement): Promise<RewardedAdResult> {
+    return Promise.resolve({ rewarded: false, reason: 'simulate_in_canvas' });
   }
 
   public destroy(): void {
