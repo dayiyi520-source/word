@@ -584,6 +584,9 @@ export interface SettlementSummary {
   dailyStreak?: number;
   careerRankTitle: string;
   battleReportCode: string;
+  bossVisualId?: BossVisualId;
+  bossName?: string;
+  bossQuote?: string;
 }
 
 export interface LayoutMetrics {

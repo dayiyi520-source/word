@@ -467,6 +467,7 @@ export class GameCore {
   }
 
   public showQuoteWallModal = false;
+  public showComparisonShareModal = false;
   public quoteWallSort: 'damage' | 'recent' | 'rivals' = 'damage';
   public quoteWallPage = 0;
   public selectedPosterQuote: FiredQuoteRecord | null = null;
@@ -548,6 +549,29 @@ export class GameCore {
 
   public closeQuotePoster(): void {
     this.selectedPosterQuote = null;
+    this.bridge.playSound('tap');
+  }
+
+  public openComparisonShare(): void {
+    if (!this.settlement) return;
+    this.selectedPosterQuote = null;
+    this.showComparisonShareModal = true;
+    this.bridge.playSound('tap');
+    const bestQ = this.settlement.bestQuote;
+    if (bestQ) {
+      const bossTag = bestQ.bossName ?? this.settlement.bossName ?? '老板';
+      this.bridge.setupShareConfig?.(
+        `《字面意思》原话vs反杀对照：${bossTag}说「${bestQ.sourceSentence}」，我直接甩回『${bestQ.text}』！`
+      );
+    } else {
+      this.bridge.setupShareConfig?.(
+        `《字面意思》${this.settlement.topicTitle}战报：${this.settlement.score}分[${this.settlement.damageGrade}]，来挑战！`
+      );
+    }
+  }
+
+  public closeComparisonShare(): void {
+    this.showComparisonShareModal = false;
     this.bridge.playSound('tap');
   }
 
@@ -742,6 +766,7 @@ export class GameCore {
       this.topicMode = 'random';
     }
     this.showQuoteWallModal = false;
+    this.showComparisonShareModal = false;
     this.selectedPosterQuote = null;
     this.startNewMatch();
   }
@@ -913,6 +938,7 @@ export class GameCore {
     this.fridayClockAdvanceSec = 0;
     this.fridayFloodAnnounced = false;
     this.offWorkCelebrationTimer = 0;
+    this.showComparisonShareModal = false;
     this.selectedPosterQuote = null;
     this.settlement = null;
     this.adSession = null;
@@ -1152,6 +1178,7 @@ export class GameCore {
   public returnToLobby(): void {
     this.clearMatchEntities();
     this.showQuoteWallModal = false;
+    this.showComparisonShareModal = false;
     this.selectedPosterQuote = null;
     this.isTutorialMatch = false;
     this.tutorialStep = 0;
@@ -4412,6 +4439,9 @@ export class GameCore {
       dailyStreak: activeStreak,
       careerRankTitle,
       battleReportCode,
+      bossVisualId: this.bossVisualId,
+      bossName: this.bossName,
+      bossQuote: this.bossQuote,
     };
 
     const dynamicShareTitle = bestQuote

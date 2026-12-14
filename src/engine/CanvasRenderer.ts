@@ -1,4 +1,5 @@
 import { GameCore } from '../game/GameCore';
+import { computeQuoteCutRuns } from '../game/QuoteDiff';
 import {
   checkShieldWeakness,
   getCompoundResonanceNextHint,
@@ -396,6 +397,9 @@ export class CanvasRenderer {
       this.drawToast(ctx, core);
     } else if (core.state === 'SETTLEMENT') {
       this.drawSettlementModal(ctx, core);
+      if (core.showComparisonShareModal) {
+        this.drawComparisonShareModal(ctx, core);
+      }
       if (core.selectedPosterQuote) {
         this.drawSingleQuotePosterModal(ctx, core, core.selectedPosterQuote);
       }
@@ -5474,10 +5478,10 @@ export class CanvasRenderer {
         core,
         saveRect,
         'settle_share',
-        '保存战报卡',
+        '生成对照图',
         '#1E293B',
         '#FDE047',
-        () => core.exportSnapshotCard({ x: cx, y: cy, w: cardW, h: cardH }, '工位特训战报卡.png'),
+        () => core.openComparisonShare(),
         'sparkle'
       );
       this.drawModalButton(
@@ -5527,10 +5531,10 @@ export class CanvasRenderer {
         core,
         shareRect,
         'settle_share',
-        '保存战报卡',
+        '生成对照图',
         '#1E293B',
         '#FDE047',
-        () => core.exportSnapshotCard({ x: cx, y: cy, w: cardW, h: cardH }, '工位反杀战报卡.png'),
+        () => core.openComparisonShare(),
         'sparkle'
       );
       this.drawModalButton(
@@ -7869,17 +7873,18 @@ export class CanvasRenderer {
     ctx.textAlign = 'left';
     ctx.fillText('老板原话投喂：', cx + padX + 10 * scale, bossBoxY + 13 * scale);
 
-    ctx.fillStyle = '#1E1B18';
-    ctx.font = `800 ${this.fs(11, scale, 9.4)}px ${FONT_STACK}`;
-    const origLines = this.wrapText(
+    this.drawCutHighlightSentence(
       ctx,
-      `“${q.sourceSentence || '这个很简单，今晚顺便搞定！'}”`,
+      q.sourceSentence || '这个很简单，今晚顺便搞定！',
+      q.text,
+      cx + padX + 10 * scale,
+      bossBoxY + 30 * scale,
       innerW - 20 * scale,
-      2
+      2,
+      15 * scale,
+      this.fs(10.8, scale, 9.2),
+      scale
     );
-    origLines.forEach((ln, idx) => {
-      ctx.fillText(ln, cx + padX + 10 * scale, bossBoxY + 29 * scale + idx * 14 * scale);
-    });
 
     // Comic Scissors Divider
     const divY = bossBoxY + bossBoxH + 14 * scale;
@@ -8018,11 +8023,644 @@ export class CanvasRenderer {
       core,
       { x: cx + saveW + btnGap, y: btnY, w: backW, h: btnH },
       'poster_back',
-      core.state === 'SETTLEMENT' ? '返回结算' : '返回语录墙',
+      core.state === 'SETTLEMENT'
+        ? core.showComparisonShareModal
+          ? '返回对照图'
+          : '返回结算'
+        : '返回语录墙',
       COLORS.coralTop,
       '#FEF9C3',
       () => core.closeQuotePoster()
     );
+
+    ctx.restore();
+  }
+
+  private drawCutHighlightSentence(
+    ctx: CanvasRenderingContext2D,
+    sourceSentence: string,
+    counterSentence: string,
+    x: number,
+    firstLineCenterY: number,
+    maxW: number,
+    maxLines: number,
+    lineH: number,
+    fontPx: number,
+    scale: number,
+    showQuoteMarks = true
+  ): number {
+    const runs = computeQuoteCutRuns(sourceSentence, counterSentence);
+    interface DiffChar {
+      ch: string;
+      kept: boolean;
+      isQuoteMark: boolean;
+    }
+    const chars: DiffChar[] = [];
+    if (showQuoteMarks) {
+      chars.push({ ch: '“', kept: false, isQuoteMark: true });
+    }
+    for (const run of runs) {
+      for (const ch of Array.from(run.text)) {
+        chars.push({ ch, kept: run.kept, isQuoteMark: false });
+      }
+    }
+    if (showQuoteMarks) {
+      chars.push({ ch: '”', kept: false, isQuoteMark: true });
+    }
+
+    const regFont = `600 ${fontPx}px ${FONT_STACK}`;
+    const boldFont = `900 ${fontPx}px ${FONT_STACK}`;
+
+    const measureChar = (c: DiffChar): number => {
+      ctx.font = c.kept ? boldFont : regFont;
+      return ctx.measureText(c.ch).width + (c.kept ? 0.6 * scale : 0);
+    };
+
+    const lines: DiffChar[][] = [];
+    let curLine: DiffChar[] = [];
+    let curW = 0;
+
+    for (let idx = 0; idx < chars.length; idx++) {
+      const c = chars[idx];
+      const cw = measureChar(c);
+      if (curLine.length > 0 && curW + cw > maxW) {
+        if (lines.length + 1 >= maxLines) {
+          ctx.font = regFont;
+          const ellW = ctx.measureText('...').width;
+          while (curLine.length > 0 && curW + ellW > maxW) {
+            const popped = curLine.pop()!;
+            curW -= measureChar(popped);
+          }
+          for (const ec of ['.', '.', '.']) {
+            curLine.push({ ch: ec, kept: false, isQuoteMark: true });
+          }
+          lines.push(curLine);
+          curLine = [];
+          break;
+        }
+        lines.push(curLine);
+        curLine = [c];
+        curW = cw;
+      } else {
+        curLine.push(c);
+        curW += cw;
+      }
+    }
+    if (curLine.length > 0 && lines.length < maxLines) {
+      lines.push(curLine);
+    }
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    lines.forEach((lineChars, lineIdx) => {
+      const cy = firstLineCenterY + lineIdx * lineH;
+      // Merge consecutive characters sharing kept/isQuoteMark into clean spans
+      const spans: { text: string; kept: boolean; isQuoteMark: boolean }[] = [];
+      for (const c of lineChars) {
+        const last = spans[spans.length - 1];
+        if (last && last.kept === c.kept && last.isQuoteMark === c.isQuoteMark) {
+          last.text += c.ch;
+        } else {
+          spans.push({ text: c.ch, kept: c.kept, isQuoteMark: c.isQuoteMark });
+        }
+      }
+
+      let drawX = x;
+      for (const sp of spans) {
+        ctx.font = sp.kept ? boldFont : regFont;
+        const spW = ctx.measureText(sp.text).width;
+
+        if (sp.kept) {
+          const padH = 1.2 * scale;
+          const boxH = fontPx * 1.18;
+          this.roundRectPath(
+            ctx,
+            drawX - padH * 0.4,
+            cy - boxH * 0.5,
+            spW + padH * 0.8,
+            boxH,
+            3 * scale
+          );
+          ctx.fillStyle = '#FEF08A';
+          ctx.fill();
+          ctx.strokeStyle = '#DC2626';
+          ctx.lineWidth = Math.max(1, 1.1 * scale);
+          ctx.stroke();
+
+          ctx.fillStyle = '#991B1B';
+          ctx.fillText(sp.text, drawX, cy + 0.3);
+        } else if (sp.isQuoteMark) {
+          ctx.fillStyle = '#57534E';
+          ctx.fillText(sp.text, drawX, cy + 0.3);
+        } else {
+          ctx.fillStyle = '#78716C';
+          ctx.fillText(sp.text, drawX, cy + 0.3);
+
+          ctx.strokeStyle = 'rgba(201, 59, 43, 0.82)';
+          ctx.lineWidth = Math.max(1.2, 1.35 * scale);
+          ctx.beginPath();
+          ctx.moveTo(drawX, cy + 0.5);
+          ctx.lineTo(drawX + spW, cy - 0.3);
+          ctx.stroke();
+        }
+        drawX += spW + (sp.kept ? 0.6 * scale : 0);
+      }
+    });
+
+    ctx.restore();
+    return lines.length;
+  }
+
+  private drawComparisonShareModal(ctx: CanvasRenderingContext2D, core: GameCore): void {
+    const sum = core.settlement;
+    if (!sum) return;
+    const { stage, scale } = core.layout;
+    core.uiButtons = [];
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(6, 10, 18, 0.92)';
+    ctx.fillRect(stage.x, stage.y, stage.w, stage.h);
+
+    const cardW = Math.min(stage.w - 22 * scale, 344 * scale);
+    const btnH = 38 * scale;
+    const btnGapTop = 10 * scale;
+    const maxPosterH = stage.h - 20 * scale - btnGapTop - btnH;
+
+    const pairs = sum.topQuotes.slice(0, 3);
+    const pairCount = pairs.length;
+    const headH = 44 * scale;
+    const heroH = 56 * scale;
+    const secLabelH = 18 * scale;
+    const footH = 28 * scale;
+    const fixedChromeH = headH + 8 * scale + heroH + 8 * scale + secLabelH + 4 * scale + 8 * scale + footH + 6 * scale;
+
+    let pairH = 92 * scale;
+    let pairGap = 6 * scale;
+    let pairsBlockH = 92 * scale;
+
+    if (pairCount === 0) {
+      pairsBlockH = Math.min(126 * scale, Math.max(88 * scale, maxPosterH - fixedChromeH));
+    } else if (pairCount === 1) {
+      pairH = Math.min(144 * scale, Math.max(106 * scale, maxPosterH - fixedChromeH));
+      pairsBlockH = pairH;
+    } else if (pairCount === 2) {
+      pairGap = 7 * scale;
+      pairH = Math.min(114 * scale, Math.max(92 * scale, Math.floor((maxPosterH - fixedChromeH - pairGap) / 2)));
+      pairsBlockH = pairH * 2 + pairGap;
+    } else {
+      pairGap = 6 * scale;
+      pairH = Math.min(102 * scale, Math.max(82 * scale, Math.floor((maxPosterH - fixedChromeH - pairGap * 2) / 3)));
+      pairsBlockH = pairH * 3 + pairGap * 2;
+    }
+
+    const posterH = Math.min(maxPosterH, Math.round(fixedChromeH + pairsBlockH));
+    const totalStackH = posterH + btnGapTop + btnH;
+    const cx = stage.x + (stage.w - cardW) * 0.5;
+    const posterY = stage.y + Math.max(10 * scale, (stage.h - totalStackH) * 0.5);
+    const posterRect: Rect = { x: cx, y: posterY, w: cardW, h: posterH };
+
+    // =========================================================================
+    // Pure Shareable Comparison Card (Zero interactive buttons inside bounds!)
+    // =========================================================================
+    this.roundRectPath(ctx, cx + 4 * scale, posterY + 5 * scale, cardW, posterH, 16 * scale);
+    ctx.fillStyle = '#04070E';
+    ctx.fill();
+
+    this.roundRectPath(ctx, cx, posterY, cardW, posterH, 16 * scale);
+    ctx.fillStyle = '#121B2E';
+    ctx.fill();
+    ctx.strokeStyle = COLORS.inkDark;
+    ctx.lineWidth = OUTER_STROKE_W;
+    ctx.stroke();
+    ctx.strokeStyle = sum.victory ? '#F59E0B' : '#F43F5E';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // 1. Editorial Masthead
+    const isOvertime = !sum.victory && sum.outcome === 'overtime_fail';
+    this.roundRectPath(ctx, cx + 3, posterY + 3, cardW - 6, headH, 13 * scale);
+    ctx.fillStyle = sum.victory ? '#14695A' : isOvertime ? '#B45309' : '#9E261B';
+    ctx.fill();
+    ctx.strokeStyle = COLORS.inkDark;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${this.fs(13.5, scale, 11.5)}px ${FONT_STACK}`;
+    this.drawIconTextRow(
+      ctx,
+      'scissors',
+      '《字面意思》· 原话 vs 反杀对照',
+      cx + cardW * 0.41,
+      posterY + 16 * scale,
+      6.5 * scale,
+      4.5 * scale,
+      '#FEF9C3',
+      '#FDE047',
+      COLORS.inkDark,
+      2.5
+    );
+
+    const streakSuffix = sum.dailyStreak && sum.dailyStreak > 0 ? ` · ${sum.dailyStreak}天连胜` : '';
+    const subMasthead = `${sum.topicMode === 'daily' ? '今日同题' : '自由对线'} · ${sum.topicTitle} · ${sum.difficultyLabel}${streakSuffix}`;
+    ctx.fillStyle = '#E2E8F0';
+    ctx.font = `700 ${this.fs(8.4, scale, 7.2)}px ${FONT_STACK}`;
+    ctx.textAlign = 'center';
+    const subFit = this.wrapText(ctx, subMasthead, cardW - 86 * scale, 1)[0] ?? subMasthead;
+    ctx.fillText(subFit, cx + cardW * 0.41, posterY + 34 * scale);
+
+    // Tilted Grade Stamp
+    const gradeColor =
+      sum.damageGrade === 'SSS'
+        ? '#C93B2B'
+        : sum.damageGrade === 'S'
+        ? '#D97706'
+        : sum.damageGrade === 'A'
+        ? '#0369A1'
+        : '#334155';
+    ctx.save();
+    ctx.translate(cx + cardW - 33 * scale, posterY + headH * 0.5 + 3 * scale);
+    ctx.rotate(-0.14);
+    const stampW = 44 * scale;
+    const stampH = 26 * scale;
+    this.roundRectPath(ctx, -stampW * 0.5, -stampH * 0.5, stampW, stampH, 5 * scale);
+    ctx.fillStyle = COLORS.kraftTileTop;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.inkDark;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = gradeColor;
+    ctx.textAlign = 'center';
+    ctx.font = `900 ${this.fs(13.5, scale, 11)}px ${MONO_STACK}`;
+    ctx.fillText(sum.damageGrade, 0, -2.5 * scale);
+    ctx.font = `800 ${this.fs(6.6, scale, 5.8)}px ${FONT_STACK}`;
+    ctx.fillText('战绩评级', 0, 8 * scale);
+    ctx.restore();
+
+    const padX = 14 * scale;
+    const innerW = cardW - padX * 2;
+
+    // 2. Boss Reaction + Verdict + Compact Stats Strip
+    const heroY = posterY + headH + 8 * scale;
+    this.roundRectPath(ctx, cx + padX, heroY, innerW, heroH, 10 * scale);
+    ctx.fillStyle = '#0C1322';
+    ctx.fill();
+    ctx.strokeStyle = COLORS.inkDark;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const portW = 48 * scale;
+    ctx.save();
+    this.roundRectPath(ctx, cx + padX + 2, heroY + 2, portW, heroH - 4, 8 * scale);
+    ctx.fillStyle = COLORS.officeWall;
+    ctx.fill();
+    ctx.clip();
+    const miniDeskY = heroY + heroH - 7 * scale;
+    this.drawComicBoss(
+      ctx,
+      core,
+      { x: cx + padX + 1 * scale, y: heroY + 2 * scale, w: portW, h: heroH - 7 * scale },
+      miniDeskY,
+      pairs[0]?.bossVisualId ?? sum.bossVisualId ?? 'supervisor_cui',
+      sum.victory ? 'dizzy' : 'angry'
+    );
+    ctx.fillStyle = COLORS.deskTop;
+    ctx.fillRect(cx + padX, miniDeskY, portW + 4, 8 * scale);
+    ctx.restore();
+
+    const infoX = cx + padX + portW + 9 * scale;
+    const infoW = innerW - portW - 15 * scale;
+    const outcomeTag = sum.isTutorial
+      ? sum.victory
+        ? '特训达成'
+        : '特训中断'
+      : sum.victory
+      ? '准时下班'
+      : isOvertime
+      ? '加班超时'
+      : '忍耐归零';
+    ctx.font = `900 ${this.fs(8, scale, 7)}px ${FONT_STACK}`;
+    const tagPillW = Math.max(46 * scale, ctx.measureText(outcomeTag).width + 10 * scale);
+    const tagPillH = 15 * scale;
+    const tagPillX = cx + padX + innerW - tagPillW - 6 * scale;
+    const tagPillY = heroY + 6 * scale;
+    this.roundRectPath(ctx, tagPillX, tagPillY, tagPillW, tagPillH, 4 * scale);
+    ctx.fillStyle = sum.victory ? '#065F46' : isOvertime ? '#92400E' : '#9F1239';
+    ctx.fill();
+    ctx.strokeStyle = COLORS.inkDark;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = sum.victory ? '#A7F3D0' : '#FECDD3';
+    ctx.textAlign = 'center';
+    ctx.fillText(outcomeTag, tagPillX + tagPillW * 0.5, tagPillY + tagPillH * 0.5 + 0.3);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FDE047';
+    ctx.font = `900 ${this.fs(11.5, scale, 9.8)}px ${FONT_STACK}`;
+    const rankFit = this.wrapText(ctx, `称号：${sum.rankTitle}`, Math.max(60 * scale, tagPillX - infoX - 4 * scale), 1)[0] ?? sum.rankTitle;
+    ctx.fillText(rankFit, infoX, heroY + 14 * scale);
+
+    // 4 Compact Stat Chips inside Summary Strip
+    const statRowY = heroY + 27 * scale;
+    const statChipH = 22 * scale;
+    const statGap = 5 * scale;
+    const chipItems = [
+      { lbl: '总分', val: `${sum.score}`, col: '#FDE047' },
+      { lbl: '破盾', val: `${sum.shieldsBroken}`, col: COLORS.neonCyan },
+      { lbl: '反击', val: `${sum.totalCounters}`, col: '#FB923C' },
+      { lbl: '连击', val: `${sum.maxCombo}x`, col: '#34D399' },
+    ];
+    const chipW = (infoW - statGap * (chipItems.length - 1)) / chipItems.length;
+    chipItems.forEach((st, idx) => {
+      const sx = infoX + idx * (chipW + statGap);
+      this.roundRectPath(ctx, sx, statRowY, chipW, statChipH, 5 * scale);
+      ctx.fillStyle = '#17223B';
+      ctx.fill();
+      ctx.strokeStyle = '#243454';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = st.col;
+      ctx.font = `900 ${this.fs(9.6, scale, 8)}px ${MONO_STACK}`;
+      ctx.fillText(st.val, sx + chipW * 0.5, statRowY + 8.5 * scale);
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = `700 ${this.fs(6.6, scale, 5.8)}px ${FONT_STACK}`;
+      ctx.fillText(st.lbl, sx + chipW * 0.5, statRowY + 17.5 * scale);
+    });
+
+    // 3. Section Rule Header
+    const secY = heroY + heroH + 8 * scale + secLabelH * 0.5;
+    ctx.strokeStyle = '#273852';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx + padX, secY);
+    ctx.lineTo(cx + cardW * 0.5 - 82 * scale, secY);
+    ctx.moveTo(cx + cardW * 0.5 + 82 * scale, secY);
+    ctx.lineTo(cx + cardW - padX, secY);
+    ctx.stroke();
+
+    ctx.font = `900 ${this.fs(9.2, scale, 8)}px ${FONT_STACK}`;
+    this.drawIconTextRow(
+      ctx,
+      'sparkle',
+      '断章取义实录 · 删废话留重拳',
+      cx + cardW * 0.5,
+      secY,
+      4.5 * scale,
+      4 * scale,
+      '#38BDF8',
+      '#FDE047'
+    );
+
+    // 4. Original vs Counter Comparison Pair Cards
+    const pairsTopY = heroY + heroH + 8 * scale + secLabelH + 4 * scale;
+
+    if (pairCount === 0) {
+      const boxH = pairsBlockH;
+      this.roundRectPath(ctx, cx + padX, pairsTopY, innerW, boxH, 10 * scale);
+      ctx.fillStyle = COLORS.kraftStripTop;
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      this.drawKraftGrain(ctx, cx + padX, pairsTopY, innerW, boxH, 29, scale);
+      ctx.restore();
+      ctx.strokeStyle = COLORS.inkDark;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#57534E';
+      ctx.font = `800 ${this.fs(9.2, scale, 8)}px ${FONT_STACK}`;
+      ctx.fillText(`${sum.bossName ?? '老板'} 放狠话：`, cx + padX + 10 * scale, pairsTopY + 18 * scale);
+
+      ctx.fillStyle = '#1E1B18';
+      ctx.font = `800 ${this.fs(10.5, scale, 9)}px ${FONT_STACK}`;
+      const bossLines = this.wrapText(
+        ctx,
+        sum.bossQuote || '“大家再顶一下，今晚把方案顺便优化完！”',
+        innerW - 20 * scale,
+        2
+      );
+      bossLines.forEach((ln, idx) => {
+        ctx.fillText(ln, cx + padX + 10 * scale, pairsTopY + 35 * scale + idx * 14 * scale);
+      });
+
+      ctx.fillStyle = '#991B1B';
+      ctx.font = `900 ${this.fs(11, scale, 9.5)}px ${FONT_STACK}`;
+      ctx.fillText('反杀记录：工位沉默摸鱼中（下局记得切词拼句甩回去！）', cx + padX + 10 * scale, pairsTopY + boxH - 18 * scale);
+    } else {
+      pairs.forEach((q, idx) => {
+        const py = pairsTopY + idx * (pairH + pairGap);
+        this.roundRectPath(ctx, cx + padX, py, innerW, pairH, 10 * scale);
+        ctx.fillStyle = idx === 0 ? COLORS.kraftTileTop : '#F4E8CF';
+        ctx.fill();
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = idx === 0 ? COLORS.kraftTileBot : '#E5D1AA';
+        ctx.fillRect(cx + padX, py + pairH - 5 * scale, innerW, 5 * scale);
+        this.drawKraftGrain(ctx, cx + padX, py, innerW, pairH, 41 + idx * 19, scale);
+        ctx.restore();
+        ctx.strokeStyle = COLORS.inkDark;
+        ctx.lineWidth = 2.1;
+        ctx.stroke();
+
+        // Meta row: #rank + Boss name on left, Formula + Damage on right
+        const topRowY = py + 12 * scale;
+        const rankChipW = 30 * scale;
+        const rankChipH = 14 * scale;
+        this.roundRectPath(ctx, cx + padX + 7 * scale, topRowY - rankChipH * 0.5, rankChipW, rankChipH, 4 * scale);
+        ctx.fillStyle = idx === 0 ? '#9E261B' : idx === 1 ? '#B45309' : '#334155';
+        ctx.fill();
+        ctx.strokeStyle = COLORS.inkDark;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#FEF9C3';
+        ctx.font = `900 ${this.fs(7.6, scale, 6.6)}px ${MONO_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`#${idx + 1}`, cx + padX + 7 * scale + rankChipW * 0.5, topRowY + 0.3);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#57534E';
+        ctx.font = `800 ${this.fs(8.4, scale, 7.2)}px ${FONT_STACK}`;
+        ctx.fillText(
+          `${q.bossName ?? sum.bossName ?? '老板'}原话`,
+          cx + padX + 7 * scale + rankChipW + 5 * scale,
+          topRowY + 0.3
+        );
+
+        const rightStat = `${q.comboTitle}${q.hitWeakness ? '·弱点' : ''} ${q.damage}伤[${q.grade}]`;
+        ctx.textAlign = 'right';
+        ctx.fillStyle = q.hitWeakness ? '#B91C1C' : '#92400E';
+        ctx.font = `900 ${this.fs(8.2, scale, 7)}px ${MONO_STACK}`;
+        const statFit = this.wrapText(ctx, rightStat, innerW * 0.54, 1)[0] ?? rightStat;
+        ctx.fillText(statFit, cx + padX + innerW - 8 * scale, topRowY + 0.3);
+
+        // Original Boss Quote with Cut/Highlight Diff
+        const origTagW = 28 * scale;
+        const origTagH = 14 * scale;
+        const origTagX = cx + padX + 7 * scale;
+        const origStartY = py + (pairCount === 1 ? 34 : 29) * scale;
+
+        this.roundRectPath(ctx, origTagX, origStartY - origTagH * 0.5, origTagW, origTagH, 3.5 * scale);
+        ctx.fillStyle = '#57534E';
+        ctx.fill();
+        ctx.fillStyle = '#F8FAFC';
+        ctx.textAlign = 'center';
+        ctx.font = `800 ${this.fs(7.4, scale, 6.4)}px ${FONT_STACK}`;
+        ctx.fillText('原话', origTagX + origTagW * 0.5, origStartY + 0.3);
+
+        const diffX = origTagX + origTagW + 6 * scale;
+        const diffMaxW = innerW - origTagW - 22 * scale;
+        const diffFontPx = this.fs(pairCount === 1 ? 11.2 : pairCount === 2 ? 10 : 9.4, scale, 8.2);
+        const diffLineH = Math.round(diffFontPx * 1.36);
+        const maxOrigLines = pairCount <= 2 || pairH >= 90 * scale ? 2 : 1;
+
+        this.drawCutHighlightSentence(
+          ctx,
+          q.sourceSentence || '（老板派活长句）',
+          q.text,
+          diffX,
+          origStartY,
+          diffMaxW,
+          maxOrigLines,
+          diffLineH,
+          diffFontPx,
+          scale,
+          true
+        );
+
+        // Counter-Sentence Row with Scissors Icon
+        const counterY = py + pairH - (pairCount === 1 ? 30 : 18) * scale;
+        const cntTagW = 28 * scale;
+        const cntTagH = 15 * scale;
+        this.roundRectPath(ctx, origTagX, counterY - cntTagH * 0.5, cntTagW, cntTagH, 3.5 * scale);
+        ctx.fillStyle = '#9E261B';
+        ctx.fill();
+        ctx.strokeStyle = COLORS.inkDark;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.fillStyle = '#FEF9C3';
+        ctx.textAlign = 'center';
+        ctx.font = `900 ${this.fs(7.4, scale, 6.4)}px ${FONT_STACK}`;
+        ctx.fillText('反杀', origTagX + cntTagW * 0.5, counterY + 0.3);
+
+        this.drawVectorIcon(
+          ctx,
+          'scissors',
+          origTagX + cntTagW + 8 * scale,
+          counterY,
+          4.8 * scale,
+          '#9E261B',
+          '#DC2626'
+        );
+
+        const counterTextX = origTagX + cntTagW + 17 * scale;
+        const counterMaxW = cx + padX + innerW - 8 * scale - counterTextX;
+        const counterFontPx = this.fs(pairCount === 1 ? 15 : pairCount === 2 ? 12.2 : 11.2, scale, 9.6);
+        ctx.font = `900 ${counterFontPx}px ${FONT_STACK}`;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#7F1D1D';
+        const counterFit = this.wrapText(ctx, `“${q.text}”`, counterMaxW, 1)[0] ?? `“${q.text}”`;
+        ctx.fillText(counterFit, counterTextX, counterY + 0.4);
+      });
+    }
+
+    // 5. Clean Bottom Watermark Ribbon inside Poster
+    const footY = posterY + posterH - footH - 4 * scale;
+    this.roundRectPath(ctx, cx + padX, footY, innerW, footH, 7 * scale);
+    ctx.fillStyle = '#0B111E';
+    ctx.fill();
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.font = `800 ${this.fs(8.4, scale, 7.2)}px ${FONT_STACK}`;
+    this.drawVectorIcon(ctx, 'burst', cx + padX + 12 * scale, footY + footH * 0.5, 4.6 * scale, '#FDE047', '#FB923C');
+    ctx.fillStyle = '#CBD5E1';
+    ctx.fillText('《字面意思》把老板废话切碎甩回去', cx + padX + 21 * scale, footY + footH * 0.5 + 0.3);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = COLORS.neonCyan;
+    ctx.font = `900 ${this.fs(8.2, scale, 7)}px ${FONT_STACK}`;
+    const careerFit = this.wrapText(ctx, sum.careerRankTitle, innerW * 0.36, 1)[0] ?? sum.careerRankTitle;
+    ctx.fillText(careerFit, cx + padX + innerW - 9 * scale, footY + footH * 0.5 + 0.3);
+
+    // =========================================================================
+    // External Action Buttons strictly BELOW the clean Poster bounds
+    // =========================================================================
+    const btnY = posterY + posterH + btnGapTop;
+    const btnGap = 7 * scale;
+
+    if (pairCount > 0) {
+      const saveW = Math.round((cardW - btnGap * 2) * 0.46);
+      const singleW = Math.round((cardW - btnGap * 2) * 0.3);
+      const backW = cardW - btnGap * 2 - saveW - singleW;
+
+      this.drawModalButton(
+        ctx,
+        core,
+        { x: cx, y: btnY, w: saveW, h: btnH },
+        'cmp_save',
+        '保存对照图',
+        '#14695A',
+        '#FFFFFF',
+        () => core.exportSnapshotCard(posterRect, '字面意思_原话反杀对照图.png'),
+        'sparkle'
+      );
+
+      this.drawModalButton(
+        ctx,
+        core,
+        { x: cx + saveW + btnGap, y: btnY, w: singleW, h: btnH },
+        'cmp_single_poster',
+        '单句海报',
+        '#0F4C5C',
+        '#E0F2FE',
+        () => core.openQuotePoster(pairs[0])
+      );
+
+      this.drawModalButton(
+        ctx,
+        core,
+        { x: cx + saveW + btnGap + singleW + btnGap, y: btnY, w: backW, h: btnH },
+        'cmp_back',
+        '返回',
+        COLORS.coralTop,
+        '#FEF9C3',
+        () => core.closeComparisonShare()
+      );
+    } else {
+      const saveW = Math.round((cardW - btnGap) * 0.62);
+      const backW = cardW - btnGap - saveW;
+
+      this.drawModalButton(
+        ctx,
+        core,
+        { x: cx, y: btnY, w: saveW, h: btnH },
+        'cmp_save',
+        '保存对照战报',
+        '#14695A',
+        '#FFFFFF',
+        () => core.exportSnapshotCard(posterRect, '字面意思_战报对照图.png'),
+        'sparkle'
+      );
+
+      this.drawModalButton(
+        ctx,
+        core,
+        { x: cx + saveW + btnGap, y: btnY, w: backW, h: btnH },
+        'cmp_back',
+        '返回结算',
+        COLORS.coralTop,
+        '#FEF9C3',
+        () => core.closeComparisonShare()
+      );
+    }
 
     ctx.restore();
   }
