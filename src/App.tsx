@@ -26,6 +26,7 @@ export default function App() {
         isMuted: () => adapter.isMuted(),
         vibrate: (level) => adapter.vibrate(level),
         exportSnapshot: (crop) => adapter.exportCanvasSnapshot(crop),
+        exportSnapshotAsync: (crop) => adapter.exportCanvasSnapshotAsync(crop),
         downloadSnapshot: (url, name) => adapter.triggerShareDownload(url, name),
         setupShareConfig: (title, imageUrl) => adapter.setupShareConfig(title, imageUrl),
         copyText: (text) => adapter.copyText(text),

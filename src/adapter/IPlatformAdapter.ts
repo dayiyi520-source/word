@@ -85,6 +85,7 @@ export interface IPlatformAdapter {
 
   vibrate(level?: 'light' | 'medium' | 'heavy'): void;
   exportCanvasSnapshot(cropLogical?: { x: number; y: number; w: number; h: number }): string | null;
+  exportCanvasSnapshotAsync?(cropLogical?: { x: number; y: number; w: number; h: number }): Promise<string | null>;
   triggerShareDownload(dataUrlOrPath: string, filename?: string): boolean;
   setupShareConfig?(title: string, imageUrl?: string): void;
   preloadAudio?(path: string): Promise<void>;

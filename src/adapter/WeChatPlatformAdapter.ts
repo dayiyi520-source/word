@@ -297,23 +297,45 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
     }
   }
 
+  private buildTempFileOpts(
+    cropLogical?: { x: number; y: number; w: number; h: number }
+  ): {
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    destWidth?: number;
+    destHeight?: number;
+    fileType: 'png';
+  } {
+    if (!cropLogical) {
+      return { fileType: 'png' as const };
+    }
+    const maxW = Math.max(1, this.canvas.width || Math.floor(this.width * this.dpr));
+    const maxH = Math.max(1, this.canvas.height || Math.floor(this.height * this.dpr));
+    const sx = Math.max(0, Math.min(maxW - 1, Math.floor(cropLogical.x * this.dpr)));
+    const sy = Math.max(0, Math.min(maxH - 1, Math.floor(cropLogical.y * this.dpr)));
+    const sw = Math.max(1, Math.min(maxW - sx, Math.floor(cropLogical.w * this.dpr)));
+    const sh = Math.max(1, Math.min(maxH - sy, Math.floor(cropLogical.h * this.dpr)));
+    return {
+      x: sx,
+      y: sy,
+      width: sw,
+      height: sh,
+      destWidth: sw,
+      destHeight: sh,
+      fileType: 'png' as const,
+    };
+  }
+
   public exportCanvasSnapshot(
     cropLogical?: { x: number; y: number; w: number; h: number }
   ): string | null {
     try {
       if (typeof this.canvas.toTempFilePathSync === 'function') {
-        const opts = cropLogical
-          ? {
-              x: Math.max(0, Math.floor(cropLogical.x * this.dpr)),
-              y: Math.max(0, Math.floor(cropLogical.y * this.dpr)),
-              width: Math.max(1, Math.floor(cropLogical.w * this.dpr)),
-              height: Math.max(1, Math.floor(cropLogical.h * this.dpr)),
-              destWidth: Math.max(1, Math.floor(cropLogical.w * this.dpr)),
-              destHeight: Math.max(1, Math.floor(cropLogical.h * this.dpr)),
-              fileType: 'png' as const,
-            }
-          : { fileType: 'png' as const };
-        return this.canvas.toTempFilePathSync(opts);
+        const opts = this.buildTempFileOpts(cropLogical);
+        const path = this.canvas.toTempFilePathSync(opts);
+        if (path) return path;
       }
       if (typeof this.canvas.toDataURL === 'function') {
         return this.canvas.toDataURL('image/png');
@@ -324,22 +346,86 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
     return null;
   }
 
-  public triggerShareDownload(dataUrlOrPath: string): boolean {
+  public exportCanvasSnapshotAsync(
+    cropLogical?: { x: number; y: number; w: number; h: number }
+  ): Promise<string | null> {
+    const syncPath = this.exportCanvasSnapshot(cropLogical);
+    if (syncPath && !syncPath.startsWith('data:')) {
+      return Promise.resolve(syncPath);
+    }
+
+    const opts = this.buildTempFileOpts(cropLogical);
+    if (typeof this.canvas.toTempFilePath === 'function') {
+      return new Promise((resolve) => {
+        try {
+          this.canvas.toTempFilePath!({
+            ...opts,
+            success: (res) => resolve(res?.tempFilePath || syncPath || null),
+            fail: () => resolve(syncPath || null),
+          });
+        } catch {
+          resolve(syncPath || null);
+        }
+      });
+    }
+
+    if (typeof wx !== 'undefined' && typeof wx.canvasToTempFilePath === 'function') {
+      return new Promise((resolve) => {
+        try {
+          wx.canvasToTempFilePath({
+            canvas: this.canvas,
+            ...opts,
+            success: (res: { tempFilePath?: string }) => resolve(res?.tempFilePath || syncPath || null),
+            fail: () => resolve(syncPath || null),
+          });
+        } catch {
+          resolve(syncPath || null);
+        }
+      });
+    }
+
+    return Promise.resolve(syncPath);
+  }
+
+  private fallbackSaveOrPreview(filePath: string): void {
     try {
-      if (!dataUrlOrPath) return false;
-      if (typeof wx.showShareImageMenu === 'function') {
-        wx.showShareImageMenu({ path: dataUrlOrPath });
-        return true;
-      }
       if (typeof wx.saveImageToPhotosAlbum === 'function') {
         wx.saveImageToPhotosAlbum({
-          filePath: dataUrlOrPath,
+          filePath,
           fail: () => {
             if (typeof wx.previewImage === 'function') {
-              wx.previewImage({ urls: [dataUrlOrPath] });
+              wx.previewImage({ urls: [filePath] });
             }
           },
         });
+        return;
+      }
+      if (typeof wx.previewImage === 'function') {
+        wx.previewImage({ urls: [filePath] });
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  public triggerShareDownload(dataUrlOrPath: string): boolean {
+    try {
+      if (!dataUrlOrPath) return false;
+      if (!dataUrlOrPath.startsWith('data:')) {
+        this.setupShareConfig(this.shareTitle, dataUrlOrPath);
+      }
+      if (typeof wx.showShareImageMenu === 'function') {
+        wx.showShareImageMenu({
+          path: dataUrlOrPath,
+          fail: () => this.fallbackSaveOrPreview(dataUrlOrPath),
+        });
+        return true;
+      }
+      if (
+        typeof wx.saveImageToPhotosAlbum === 'function' ||
+        typeof wx.previewImage === 'function'
+      ) {
+        this.fallbackSaveOrPreview(dataUrlOrPath);
         return true;
       }
     } catch {
@@ -350,7 +436,9 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
 
   public setupShareConfig(title: string, imageUrl?: string): void {
     this.shareTitle = title;
-    this.shareImageUrl = imageUrl;
+    if (imageUrl && !imageUrl.startsWith('data:')) {
+      this.shareImageUrl = imageUrl;
+    }
     try {
       if (typeof wx.showShareMenu === 'function') {
         wx.showShareMenu({
@@ -360,6 +448,12 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
       }
       if (typeof wx.onShareAppMessage === 'function') {
         wx.onShareAppMessage(() => ({
+          title: this.shareTitle,
+          imageUrl: this.shareImageUrl,
+        }));
+      }
+      if (typeof wx.onShareTimeline === 'function') {
+        wx.onShareTimeline(() => ({
           title: this.shareTitle,
           imageUrl: this.shareImageUrl,
         }));

@@ -201,9 +201,18 @@ export const TUTORIAL_SENTENCE: LongSentenceSpec = {
   fullText: '这个很简单，你今晚顺便加班搞定！',
   tokens: ['这', '个', '很', '简', '单', '，', '你', '今', '晚', '顺', '便', '加', '班', '搞', '定', '！'],
   keywords: ['你', '搞', '定'],
-  chatTag: '崔主管 · 新手特训',
+  chatTag: '崔主管 · 新手教学',
   lengthTier: 'medium',
   topicTags: ['rush'],
+};
+
+export const TUTORIAL_WAVE2_SENTENCE: LongSentenceSpec = {
+  fullText: '画个大饼不谈钱，你先干！',
+  tokens: ['画', '个', '大', '饼', '不', '谈', '钱', '，', '你', '先', '干', '！'],
+  keywords: ['饼', '你', '干'],
+  chatTag: '画饼总监 · 实战教学',
+  lengthTier: 'short',
+  topicTags: ['pie'],
 };
 
 export const WORKPLACE_LONG_SENTENCES: LongSentenceSpec[] = [

@@ -705,7 +705,10 @@ export class CanvasRenderer {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    const isFriday = !inTut && Boolean(core.workplaceTopics[core.currentTopicIndex]?.fridayRush);
+    const isFriday =
+      !inTut &&
+      core.lobbyMode === 'topic' &&
+      Boolean(core.workplaceTopics[core.currentTopicIndex]?.fridayRush);
     const clockProgress = Math.min(
       1,
       (core.elapsedSec + core.fridayClockAdvanceSec) / Math.max(1, core.matchDurationSec)
@@ -716,11 +719,12 @@ export class CanvasRenderer {
 
     const secStr = `${Math.ceil(core.timeLeft)}s`;
     const targetBosses = core.targetBossCount;
-    const stripText = inTut
-      ? '教学目标: 拼句破盾1次 · 17:30时钟'
-      : isFriday
-      ? `目标: 破${targetBosses}波(${core.shieldsBroken}/${targetBosses}) · ${fridayClockLabel} · 剩${secStr}`
-      : `目标: 破${targetBosses}波(${core.shieldsBroken}/${targetBosses}) · 剩${secStr} · 反击${core.totalCounters}`;
+    const stripText =
+      inTut && core.tutorialStep > 0
+        ? `轻松教学: 破${targetBosses}波(${core.shieldsBroken}/${targetBosses}) · 引导暂停计时`
+        : isFriday
+        ? `目标: 破${targetBosses}波(${core.shieldsBroken}/${targetBosses}) · ${fridayClockLabel} · 剩${secStr}`
+        : `目标: 破${targetBosses}波(${core.shieldsBroken}/${targetBosses}) · 剩${secStr} · 反击${core.totalCounters}`;
     const stripColor = inTut
       ? '#6EE7B7'
       : isFriday && clockMin >= 60
@@ -912,9 +916,7 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
-    const bossStepTag = core.isTutorialMatch
-      ? '新手试炼'
-      : `第${core.bossWaveIndex + 1}/${core.targetBossCount}位`;
+    const bossStepTag = `第${core.bossWaveIndex + 1}/${core.targetBossCount}位`;
     const shieldLabel = isShieldBreak
       ? `${core.bossName}护盾 · 已击破！`
       : `${core.bossName}护盾 · ${bossStepTag} (${Math.ceil(core.bossShield)}/${core.bossMaxShield})`;
@@ -2443,22 +2445,74 @@ export class CanvasRenderer {
     const t = core.totalTime;
     const previewFilled = this.getPreviewFilledSlots(core);
     const posSeq = previewFilled.map((s) => s.posTag);
+    const isWave2 = step >= 4;
+    const displayStep = isWave2 ? step - 3 : step;
 
     let neededPos: WordPosTag | null = null;
     let promptText = '按住划切左半句废字或「，」，拆碎长句！';
+    const slotsFullInvalid =
+      previewFilled.length >= core.activeSlotCount && core.activeComboMatch?.kind !== 'formal_pierce';
+    let highlightReturnSlotIdx = -1;
     if (step === 2) {
-      if (posSeq.length === 0 || posSeq[0] !== 'SUB') {
-        neededPos = 'SUB';
-        promptText = posSeq.length > 0 ? '先点下方句槽退回，再先选蓝色【主】字（如「你」）' : '点选蓝色【主】字（如「你」）放进第1格';
+      if (slotsFullInvalid) {
+        promptText = '句槽已满！点下方句槽字块退回，改按【主+动+标】选词！';
+        highlightReturnSlotIdx = Math.max(0, previewFilled.length - 1);
+      } else if (posSeq.length === 0 || posSeq[0] !== 'SUB') {
+        if (posSeq.length > 0) {
+          promptText = '先点下方句槽退回，再先选蓝色【主】字（如「你」）';
+          highlightReturnSlotIdx = 0;
+        } else {
+          neededPos = 'SUB';
+          promptText = '点选蓝色【主】字（如「你」）放进第1格';
+        }
       } else if (!posSeq.includes('VERB')) {
-        neededPos = 'VERB';
-        promptText = '再点橙色【动】字（如「搞」「定」）';
+        if (posSeq.length >= 2 && posSeq[1] !== 'VERB') {
+          promptText = '第2格需要橙色【动】字！点下方句槽退回错字';
+          highlightReturnSlotIdx = 1;
+        } else {
+          neededPos = 'VERB';
+          promptText = '再点橙色【动】字（如「搞」「定」）';
+        }
       } else {
         neededPos = 'PUNCT';
         promptText = '最后点紫色【标】「！」组成【正装怼人】！';
       }
     } else if (step === 3) {
-      promptText = '已触发弱点「正装怼人」！快点击底部【甩回去！】破盾！';
+      promptText =
+        core.projectiles.length > 0
+          ? '反击命中中！即将击破第1波护盾…'
+          : '已触发弱点「正装怼人」！快点击底部【甩回去！】破盾！';
+    } else if (step === 4) {
+      promptText = '第2波实战：话术下落中！划切蓝边【不】字冰冻减速！';
+    } else if (step === 5) {
+      if (slotsFullInvalid) {
+        promptText = '句槽已满！点下方句槽字块退回，改按【主+动+标】选词！';
+        highlightReturnSlotIdx = Math.max(0, previewFilled.length - 1);
+      } else if (posSeq.length === 0 || posSeq[0] !== 'SUB') {
+        if (posSeq.length > 0) {
+          promptText = '点下方句槽退回错字，再点发光金色【主】字（如「你」「饼」）';
+          highlightReturnSlotIdx = 0;
+        } else {
+          neededPos = 'SUB';
+          promptText = '点选发光金色【主】字（如「你」「饼」），金词暴击+充能！';
+        }
+      } else if (!posSeq.includes('VERB')) {
+        if (posSeq.length >= 2 && posSeq[1] !== 'VERB') {
+          promptText = '第2格需要金色【动】字！点下方句槽退回错字';
+          highlightReturnSlotIdx = 1;
+        } else {
+          neededPos = 'VERB';
+          promptText = '再点发光金色【动】字「干」（或「画」「谈」）！';
+        }
+      } else {
+        neededPos = 'PUNCT';
+        promptText = '最后点「！」凑齐金词【正装怼人】！';
+      }
+    } else if (step === 6) {
+      promptText =
+        core.projectiles.length > 0
+          ? '金词重击飞行中…准备自由拆词收尾！'
+          : '金词成句！点底部【甩回去！】重创Boss并进入自由收尾！';
     }
 
     // 1. Top tutorial instruction banner + skip button (matte + uniform 3px dark outline)
@@ -2474,7 +2528,7 @@ export class CanvasRenderer {
     ctx.strokeStyle = COLORS.inkDark;
     ctx.lineWidth = OUTER_STROKE_W;
     ctx.stroke();
-    ctx.strokeStyle = COLORS.neonCyan;
+    ctx.strokeStyle = isWave2 ? '#FACC15' : COLORS.neonCyan;
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
@@ -2482,7 +2536,7 @@ export class CanvasRenderer {
     const badgeW = 54 * scale;
     const badgeH = 20 * scale;
     this.roundRectPath(ctx, barX + 8 * scale, barY + (barH - badgeH) * 0.5, badgeW, badgeH, 5 * scale);
-    ctx.fillStyle = step === 3 ? '#0F766E' : '#1D4ED8';
+    ctx.fillStyle = step === 3 || step === 6 ? '#0F766E' : isWave2 ? '#B45309' : '#1D4ED8';
     ctx.fill();
     ctx.strokeStyle = COLORS.inkDark;
     ctx.lineWidth = 2;
@@ -2491,7 +2545,7 @@ export class CanvasRenderer {
     ctx.font = `900 ${this.fs(9.5, scale, 8)}px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`教学 ${step}/3`, barX + 8 * scale + badgeW * 0.5, barY + barH * 0.5 + 0.5);
+    ctx.fillText(`${isWave2 ? '二波' : '教学'} ${displayStep}/3`, barX + 8 * scale + badgeW * 0.5, barY + barH * 0.5 + 0.5);
 
     // Skip button
     const skipW = 46 * scale;
@@ -2562,10 +2616,52 @@ export class CanvasRenderer {
           ctx.fill();
           this.drawVectorIcon(ctx, 'scissors', curX, curY, 7 * scale, '#FFFFFF', '#00F5D4');
         }
-      } else if (step === 2 && neededPos) {
+      } else if (step === 4) {
+        const freezeTok = banner.tokens.find((tk) => !tk.removed && (tk.specialFunc === 'freeze' || tk.text === '不'));
+        if (freezeTok) {
+          const tx = banner.x + freezeTok.localX;
+          const ty = banner.y + freezeTok.localY;
+          const pulse = 0.5 + 0.5 * Math.sin(t * 10);
+          ctx.strokeStyle = pulse > 0.5 ? '#38BDF8' : '#00F5D4';
+          ctx.lineWidth = 2.8 * scale;
+          this.roundRectPath(ctx, tx - 4 * scale, ty - 4 * scale, freezeTok.w + 8 * scale, freezeTok.h + 8 * scale, 8 * scale);
+          ctx.stroke();
+
+          const sx1 = tx - 14 * scale;
+          const sy1 = ty + freezeTok.h + 4 * scale;
+          const sx2 = tx + freezeTok.w + 14 * scale;
+          const sy2 = ty - 4 * scale;
+          const prog = (t * 1.35) % 1;
+          const curX = sx1 + (sx2 - sx1) * prog;
+          const curY = sy1 + (sy2 - sy1) * prog;
+
+          ctx.setLineDash([5 * scale, 3 * scale]);
+          ctx.strokeStyle = '#38BDF8';
+          ctx.lineWidth = 2.4 * scale;
+          ctx.beginPath();
+          ctx.moveTo(sx1, sy1);
+          ctx.lineTo(sx2, sy2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.beginPath();
+          ctx.arc(curX, curY, 9 * scale, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.3)';
+          ctx.fill();
+          this.drawVectorIcon(ctx, 'scissors', curX, curY, 6.5 * scale, '#FFFFFF', '#38BDF8');
+
+          ctx.fillStyle = '#7DD3FC';
+          ctx.font = `900 ${this.fs(9, scale, 8)}px ${FONT_STACK}`;
+          ctx.textAlign = 'center';
+          ctx.fillText('划切冰冻', tx + freezeTok.w * 0.5, ty - 11 * scale);
+        }
+      } else if ((step === 2 || step === 5) && neededPos) {
         const candidates = banner.tokens.filter((tk) => !tk.removed && tk.posTag === neededPos);
         const preferred =
-          neededPos === 'SUB'
+          step === 5
+            ? candidates.find((tk) => tk.isKeyword) ??
+              (neededPos === 'PUNCT' ? candidates.find((tk) => tk.text === '！') ?? candidates[0] : candidates[0])
+            : neededPos === 'SUB'
             ? candidates.find((tk) => tk.text === '你') ?? candidates[0]
             : neededPos === 'VERB'
             ? candidates.find((tk) => tk.text === '搞' || tk.text === '定') ?? candidates[0]
@@ -2575,24 +2671,42 @@ export class CanvasRenderer {
           const pulse = 0.5 + 0.5 * Math.sin(t * 9);
           const tx = banner.x + preferred.localX;
           const ty = banner.y + preferred.localY;
-          ctx.strokeStyle = pulse > 0.5 ? '#00F5D4' : '#FDE047';
+          ctx.strokeStyle = preferred.isKeyword ? (pulse > 0.5 ? '#FDE047' : '#F59E0B') : pulse > 0.5 ? '#00F5D4' : '#FDE047';
           ctx.lineWidth = 2.8 * scale;
           this.roundRectPath(ctx, tx - 3 * scale, ty - 3 * scale, preferred.w + 6 * scale, preferred.h + 6 * scale, 8 * scale);
           ctx.stroke();
 
-          ctx.fillStyle = '#00F5D4';
+          ctx.fillStyle = preferred.isKeyword ? '#FDE047' : '#00F5D4';
           ctx.font = `900 ${this.fs(9, scale, 8)}px ${FONT_STACK}`;
           ctx.textAlign = 'center';
-          ctx.fillText('点这里', tx + preferred.w * 0.5, ty - 9 * scale);
+          ctx.fillText(preferred.isKeyword ? '点金词' : '点这里', tx + preferred.w * 0.5, ty - 9 * scale);
         }
-      } else if (step === 3) {
+      } else if (highlightReturnSlotIdx >= 0) {
+        const sr = core.layout.sentenceSlotRects[highlightReturnSlotIdx];
+        if (sr) {
+          const pulse = 0.5 + 0.5 * Math.sin(t * 10);
+          ctx.strokeStyle = pulse > 0.5 ? '#FB7185' : '#FDE047';
+          ctx.lineWidth = 2.6 * scale;
+          this.roundRectPath(ctx, sr.x - 3 * scale, sr.y - 3 * scale, sr.w + 6 * scale, sr.h + 6 * scale, 8 * scale);
+          ctx.stroke();
+
+          ctx.fillStyle = '#FB7185';
+          ctx.font = `900 ${this.fs(9, scale, 8)}px ${FONT_STACK}`;
+          ctx.textAlign = 'center';
+          ctx.fillText('点此退回', sr.x + sr.w * 0.5, sr.y - 10 * scale);
+        }
+      } else if ((step === 3 || step === 6) && core.projectiles.length === 0) {
         const bob = Math.sin(t * 8) * 4 * scale;
         const ax = core.layout.fireBtnRect.x + core.layout.fireBtnRect.w * 0.5;
         const ay = arenaRect.y + arenaRect.h - 18 * scale + bob;
-        ctx.fillStyle = '#00F5D4';
+        ctx.fillStyle = step === 6 ? '#FDE047' : '#00F5D4';
         ctx.font = `900 ${this.fs(11, scale, 9.5)}px ${FONT_STACK}`;
         ctx.textAlign = 'center';
-        ctx.fillText('点击下方【甩回去！】发射破盾 ↓', ax, ay);
+        ctx.fillText(
+          step === 6 ? '点击下方【甩回去！】重创第2波Boss ↓' : '点击下方【甩回去！】发射破盾 ↓',
+          ax,
+          ay
+        );
       }
     }
 
@@ -3609,19 +3723,28 @@ export class CanvasRenderer {
 
   private drawBottomRuleStrip(ctx: CanvasRenderingContext2D, core: GameCore, rect: Rect): void {
     const { scale } = core.layout;
-    const topic = core.isTutorialMatch ? null : core.workplaceTopics[core.currentTopicIndex];
+    const isPractice = core.lobbyMode === 'practice' || core.isTutorialMatch;
+    const topic = isPractice ? null : core.workplaceTopics[core.currentTopicIndex];
 
-    let ruleText = '标准模式 · 正装/反问/叠词 · 后2格限标点或金词';
+    let ruleText = isPractice
+      ? '专项练习（标准）· 5格3式 · 正装/反问/叠词自由特训'
+      : '标准模式 · 正装/反问/叠词 · 后2格限标点或金词';
     let iconName: VectorIconKind = 'sparkle';
     let accent = '#38BDF8';
 
-    if (core.tutorialStep > 0 || core.isTutorialMatch) {
-      ruleText = '新手特训 · 3格正装句(主+动+标) · 划掉废字点词入槽';
+    if (core.tutorialStep >= 4) {
+      ruleText = '第2波教学 · 切「不」冰冻减速 · 摘金词凑正装暴击';
+      iconName = 'sparkle';
+      accent = '#FDE047';
+    } else if (core.tutorialStep > 0) {
+      ruleText = '第1波教学 · 3格正装句(主+动+标) · 划废字点词入槽';
       iconName = 'scissors';
       accent = COLORS.neonCyan;
     } else if (core.difficulty === 'easy') {
       accent = '#34D399';
-      if (topic?.id === 'pie') {
+      if (isPractice) {
+        ruleText = '专项练习（轻松）· 3格正装句(主+动+标) · 教学特训';
+      } else if (topic?.id === 'pie') {
         ruleText = '轻松·画饼大会 · 摘金词+60分+能量 · 恒速正装句';
       } else if (topic?.id === 'rush') {
         ruleText = '轻松·连环催 · 命中停顿0.8s · 恒速正装句';
@@ -3635,7 +3758,9 @@ export class CanvasRenderer {
     } else if (core.difficulty === 'hell') {
       iconName = 'flame';
       accent = '#F43F5E';
-      if (topic?.id === 'pie') {
+      if (isPractice) {
+        ruleText = '专项练习（困难）· 180s · 锁槽+乱码+暗语5波特训';
+      } else if (topic?.id === 'pie') {
         ruleText = '困难·画饼大会 · 谨防裂纹假饼(切扣忍耐/入句0伤)';
       } else if (topic?.id === 'rush') {
         ruleText = '困难·连环催 · 单击停0.4s · 连击深冻1.2s';
@@ -3651,7 +3776,11 @@ export class CanvasRenderer {
         ruleText = '困难模式 · 4句式+复合词 · 锁槽+乱码+暗语试探';
       }
     } else {
-      if (topic?.id === 'pie') {
+      if (isPractice) {
+        ruleText = '专项练习（标准）· 5格3式 · 正装/反问/叠词自由特训';
+        iconName = 'sparkle';
+        accent = '#F59E0B';
+      } else if (topic?.id === 'pie') {
         ruleText = '标准·画饼大会 · 3句式全开 · 后2格限标点/金词';
         iconName = 'sparkle';
         accent = '#FACC15';
@@ -3954,14 +4083,15 @@ export class CanvasRenderer {
     ctx.lineWidth = OUTER_STROKE_W;
     ctx.stroke();
 
-    if (core.tutorialStep === 3 || isFull || core.activeComboMatch) {
+    const isTutFireStep = core.tutorialStep === 3 || core.tutorialStep === 6;
+    if (isTutFireStep || isFull || core.activeComboMatch) {
       const rimPulse = 0.5 + 0.5 * Math.sin(core.totalTime * 8);
-      ctx.strokeStyle = core.tutorialStep === 3 ? COLORS.neonCyan : rimPulse > 0.4 ? '#FEF08A' : COLORS.neonCyan;
+      ctx.strokeStyle = isTutFireStep ? COLORS.neonCyan : rimPulse > 0.4 ? '#FEF08A' : COLORS.neonCyan;
       ctx.lineWidth = 1.6;
       ctx.stroke();
     }
 
-    if (core.tutorialStep === 3) {
+    if (isTutFireStep) {
       const pulse = 0.5 + 0.5 * Math.sin(core.totalTime * 10);
       ctx.save();
       ctx.strokeStyle = pulse > 0.5 ? COLORS.neonCyan : '#FDE047';
@@ -4606,7 +4736,7 @@ export class CanvasRenderer {
     ctx.fillStyle = core.isTutorialMatch ? '#6EE7B7' : COLORS.neonCyan;
     ctx.font = `800 ${this.fs(11, scale, 9.5)}px ${FONT_STACK}`;
     ctx.fillText(
-      core.isTutorialMatch ? '特训通关 · 正在解锁职场话题模式' : '系统破盾 · 下一层话术护盾重载中',
+      core.isTutorialMatch ? '第1波破盾 · 即将进入第2波进阶教学' : '系统破盾 · 下一层话术护盾重载中',
       0,
       15 * scale
     );
@@ -4958,13 +5088,19 @@ export class CanvasRenderer {
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    const activeTopic = core.workplaceTopics[core.currentTopicIndex];
+    const isPracticeMatch = core.lobbyMode === 'practice' || core.isTutorialMatch;
+    const activeTopic = isPracticeMatch ? null : core.workplaceTopics[core.currentTopicIndex];
+    const countdownPillTitle = activeTopic
+      ? `${activeTopic.title} · 弱点[${core.bossWeaknessTag}]`
+      : core.isTutorialMatch
+      ? `新手教学 · 弱点[${core.bossWeaknessTag}]`
+      : `专项练习 · 弱点[${core.bossWeaknessTag}]`;
     ctx.textBaseline = 'middle';
     ctx.font = `900 ${this.fs(11, scale, 9.5)}px ${FONT_STACK}`;
     this.drawIconTextRow(
       ctx,
       'bolt',
-      `${activeTopic?.title ?? '职场对线'} · 弱点[${core.bossWeaknessTag}]`,
+      countdownPillTitle,
       cx,
       pillY + pillH * 0.5 + 0.5,
       6 * scale,
@@ -5089,12 +5225,13 @@ export class CanvasRenderer {
     const resumeRect: Rect = { x: cx + 22 * scale, y: nextY, w: btnW, h: btnH };
     nextY += stepY;
 
+    const inGuidedTutorial = core.isTutorialMatch && core.tutorialStep > 0;
     this.drawModalButton(
       ctx,
       core,
       resumeRect,
       'pause_resume',
-      core.isTutorialMatch ? '继续新手教学' : '继续反杀老板',
+      inGuidedTutorial ? '继续新手教学' : '继续反杀老板',
       COLORS.coralTop,
       '#FEF9C3',
       () => core.togglePause()
@@ -5125,20 +5262,20 @@ export class CanvasRenderer {
       core,
       restartRect,
       'pause_restart',
-      core.isTutorialMatch ? '重开教学关' : '重开本局',
+      inGuidedTutorial ? '重开教学关' : '重开本局',
       '#1E293B',
       '#E2E8F0',
-      () => (core.isTutorialMatch ? core.startTutorialMatch() : core.startNewMatch())
+      () => (inGuidedTutorial ? core.startTutorialMatch() : core.startNewMatch())
     );
     this.drawModalButton(
       ctx,
       core,
       lobbyRect,
       'pause_lobby',
-      core.isTutorialMatch ? '跳过教学并解锁话题' : '返回主页',
+      inGuidedTutorial ? '跳过教学进轻松练习' : '返回主页',
       '#0B111E',
       COLORS.neonCyan,
-      () => (core.isTutorialMatch ? core.skipTutorial() : core.returnToLobby())
+      () => (inGuidedTutorial ? core.skipTutorial() : core.returnToLobby())
     );
 
     ctx.restore();
@@ -5188,8 +5325,10 @@ export class CanvasRenderer {
     ctx.font = `900 ${this.fs(18, scale, 15)}px ${FONT_STACK}`;
     const settleHeadText = sum.isTutorial
       ? sum.victory
-        ? '入职特训完成！准备实战'
-        : '特训中断！再试一次'
+        ? '教学通关！进入轻松练习'
+        : isOvertime
+        ? '时间到！被迫留下来加班'
+        : '忍耐度归零！再试一次'
       : sum.victory
       ? '断章成功！准时下班'
       : isOvertime
@@ -5395,12 +5534,12 @@ export class CanvasRenderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = sum.isTutorial ? '#6EE7B7' : sum.topicMode === 'daily' ? '#34D399' : '#38BDF8';
     ctx.font = `800 ${this.fs(9.2, scale, 8)}px ${FONT_STACK}`;
-    const modeLabel = sum.topicMode === 'daily' ? `今日话题(${sum.dailyDateKey.slice(5)})` : '自由练习';
+    const modeLabel = sum.topicMode === 'daily' ? `今日话题(${sum.dailyDateKey.slice(5)})` : '专项练习';
     const seasonalTag = sum.isSeasonalTopic ? '[限定] ' : '';
     const streakTag = sum.dailyStreak && sum.dailyStreak > 0 ? ` · 打卡连胜${sum.dailyStreak}天` : '';
-    const metaLine = sum.isTutorial
-      ? '新手特训关 · 不计入天梯积分'
-      : `${modeLabel} · ${seasonalTag}${sum.topicTitle} · ${sum.difficultyLabel}模式${streakTag}`;
+    const metaLine = sum.topicMode === 'daily'
+      ? `${modeLabel} · ${seasonalTag}${sum.topicTitle} · ${sum.difficultyLabel}模式${streakTag}`
+      : `专项练习 · ${sum.difficultyLabel}模式${sum.isTutorial ? '(教学)' : ''}`;
     const metaAvailW = cardW - 28 * scale;
     const metaW = ctx.measureText(metaLine).width;
     const metaFit = metaW > metaAvailW ? metaAvailW / metaW : 1;
@@ -5415,9 +5554,7 @@ export class CanvasRenderer {
     ctx.font = `700 ${this.fs(10.2, scale, 8.8)}px ${MONO_STACK}`;
     const recordTag = sum.isNewBest ? ' (新高!)' : sum.isNewDailyBest ? ' (今日新高!)' : '';
     const bonusTag = (sum.earlyLeaveBonus ?? 0) > 0 ? `(早退+${sum.earlyLeaveBonus})` : '';
-    const scoreLine = sum.isTutorial
-      ? `特训表现 ${sum.score} · 个人最高 ${sum.bestScore} · [${sum.careerRankTitle}]`
-      : `得分 ${sum.score}${bonusTag}${recordTag} · 最高 ${sum.bestScore} · [${sum.careerRankTitle}]`;
+    const scoreLine = `得分 ${sum.score}${bonusTag}${recordTag} · 最高 ${sum.bestScore} · [${sum.careerRankTitle}]`;
     const scoreMaxW = cardW - 28 * scale;
     const scoreW = ctx.measureText(scoreLine).width;
     const scoreFit = scoreW > scoreMaxW ? scoreMaxW / scoreW : 1;
@@ -5468,114 +5605,61 @@ export class CanvasRenderer {
       btnY += btnH + btnGap;
     }
 
-    if (sum.isTutorial) {
-      const rowGap = 8 * scale;
-      const halfBtnW = (btnW - rowGap) * 0.5;
-      const saveRect: Rect = { x: cx + 18 * scale, y: btnY, w: halfBtnW, h: btnH };
-      const homeRect: Rect = { x: cx + 18 * scale + halfBtnW + rowGap, y: btnY, w: halfBtnW, h: btnH };
-      this.drawModalButton(
-        ctx,
-        core,
-        saveRect,
-        'settle_share',
-        '生成对照图',
-        '#1E293B',
-        '#FDE047',
-        () => core.openComparisonShare(),
-        'sparkle'
-      );
-      this.drawModalButton(
-        ctx,
-        core,
-        homeRect,
-        'settle_lobby',
-        '回主页',
-        '#0B111E',
-        COLORS.neonCyan,
-        () => core.returnToLobby()
-      );
-      btnY += btnH + btnGap;
+    const rowGap = 8 * scale;
+    const saveCardW = Math.round((btnW - rowGap) * 0.52);
+    const copyCodeW = btnW - rowGap - saveCardW;
+    const shareRect: Rect = { x: cx + 18 * scale, y: btnY, w: saveCardW, h: btnH };
+    const copyRect: Rect = { x: cx + 18 * scale + saveCardW + rowGap, y: btnY, w: copyCodeW, h: btnH };
+    this.drawModalButton(
+      ctx,
+      core,
+      shareRect,
+      'settle_share',
+      '生成对照图',
+      '#1E293B',
+      '#FDE047',
+      () => core.openComparisonShare(),
+      'sparkle'
+    );
+    this.drawModalButton(
+      ctx,
+      core,
+      copyRect,
+      'settle_copy',
+      '复制战绩口令',
+      '#0F4C5C',
+      '#E0F2FE',
+      () => core.copyBattleReportCode(),
+      'bolt'
+    );
+    btnY += btnH + btnGap;
 
-      const replayTutRect: Rect = { x: cx + 18 * scale, y: btnY, w: halfBtnW, h: btnH };
-      const dailyBtnRect: Rect = { x: cx + 18 * scale + halfBtnW + rowGap, y: btnY, w: halfBtnW, h: btnH };
-      this.drawModalButton(
-        ctx,
-        core,
-        replayTutRect,
-        'settle_replay_tut',
-        '再练一次',
-        '#0F4C5C',
-        '#E0F2FE',
-        () => core.startTutorialMatch(),
-        'replay'
-      );
-      this.drawModalButton(
-        ctx,
-        core,
-        dailyBtnRect,
-        'settle_start_daily',
-        '开始今日挑战',
-        COLORS.coralTop,
-        '#FEF9C3',
-        () => core.startDailyChallengeFromTutorial(),
-        'bolt'
-      );
-    } else {
-      const rowGap = 8 * scale;
-      const saveCardW = Math.round((btnW - rowGap) * 0.52);
-      const copyCodeW = btnW - rowGap - saveCardW;
-      const shareRect: Rect = { x: cx + 18 * scale, y: btnY, w: saveCardW, h: btnH };
-      const copyRect: Rect = { x: cx + 18 * scale + saveCardW + rowGap, y: btnY, w: copyCodeW, h: btnH };
-      this.drawModalButton(
-        ctx,
-        core,
-        shareRect,
-        'settle_share',
-        '生成对照图',
-        '#1E293B',
-        '#FDE047',
-        () => core.openComparisonShare(),
-        'sparkle'
-      );
-      this.drawModalButton(
-        ctx,
-        core,
-        copyRect,
-        'settle_copy',
-        '复制战绩口令',
-        '#0F4C5C',
-        '#E0F2FE',
-        () => core.copyBattleReportCode(),
-        'bolt'
-      );
-      btnY += btnH + btnGap;
-
-      const halfGap = 8 * scale;
-      const halfBtnW = (btnW - halfGap) * 0.5;
-      const homeRect: Rect = { x: cx + 18 * scale, y: btnY, w: halfBtnW, h: btnH };
-      const replayRect: Rect = { x: cx + 18 * scale + halfBtnW + halfGap, y: btnY, w: halfBtnW, h: btnH };
-      this.drawModalButton(
-        ctx,
-        core,
-        homeRect,
-        'settle_lobby',
-        '回主页',
-        '#0B111E',
-        COLORS.neonCyan,
-        () => core.returnToLobby()
-      );
-      this.drawModalButton(
-        ctx,
-        core,
-        replayRect,
-        'settle_replay',
-        '一键重玩',
-        COLORS.coralTop,
-        '#FEF9C3',
-        () => core.startNewMatch(),
-        'replay'
-      );
-    }
+    const halfGap = 8 * scale;
+    const halfBtnW = (btnW - halfGap) * 0.5;
+    const homeRect: Rect = { x: cx + 18 * scale, y: btnY, w: halfBtnW, h: btnH };
+    const replayRect: Rect = { x: cx + 18 * scale + halfBtnW + halfGap, y: btnY, w: halfBtnW, h: btnH };
+    this.drawModalButton(
+      ctx,
+      core,
+      homeRect,
+      'settle_lobby',
+      sum.isTutorial ? '进轻松主页' : '回主页',
+      '#0B111E',
+      COLORS.neonCyan,
+      () => core.returnToLobby()
+    );
+    const shouldReplayTut = sum.isTutorial && !sum.victory && !core.meta.tutorialDone;
+    this.drawModalButton(
+      ctx,
+      core,
+      replayRect,
+      'settle_replay',
+      shouldReplayTut ? '重练教学' : '再来一局',
+      COLORS.coralTop,
+      '#FEF9C3',
+      () => (shouldReplayTut ? core.startTutorialMatch() : core.startNewMatch()),
+      'replay'
+    );
 
     ctx.restore();
   }
@@ -6558,12 +6642,12 @@ export class CanvasRenderer {
       ctx.font = `900 ${this.fs(12.5, scale, 11)}px ${FONT_STACK}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('入职反骨特训 · 新手教学关', cardRect.x + 29 * scale, cardRect.y + 20 * scale);
+      ctx.fillText('入职轻松练习 · 2波新手教学', cardRect.x + 29 * scale, cardRect.y + 20 * scale);
 
       const stepsInfo = [
-        { tag: '1 划切', desc: '横划切碎老板话术中的废字与标点' },
-        { tag: '2 拼句', desc: '点选【主 + 动 + 标】好词装入反击槽' },
-        { tag: '3 破盾', desc: '点击「甩回去！」一击破盾解锁话题与三档难度' },
+        { tag: '1 划切', desc: '横划切碎废字，第2波切「不」冰冻减速' },
+        { tag: '2 拼句', desc: '点选【主+动+标】与发光金词装入反击槽' },
+        { tag: '3 破盾', desc: '连破2波Boss通关教学，进入轻松练习！' },
       ];
       stepsInfo.forEach((st, idx) => {
         const sy = cardRect.y + 44 * scale + idx * 25 * scale;
@@ -6598,7 +6682,7 @@ export class CanvasRenderer {
       ctx.fillStyle = '#FDE047';
       ctx.font = `800 ${this.fs(8.8, scale, 7.8)}px ${FONT_STACK}`;
       ctx.textAlign = 'center';
-      ctx.fillText('通关解锁：职场今日话题 + 轻松 / 标准 / 困难三档', cx, lockBarY + lockBarH * 0.5 + 0.5);
+      ctx.fillText('通关解锁：轻松自由练习 + 标准 / 困难与今日话题', cx, lockBarY + lockBarH * 0.5 + 0.5);
 
       // Hero CTA: Start Tutorial Match
       const fireBtnW = Math.min(contentW, 296 * scale);
@@ -6732,7 +6816,6 @@ export class CanvasRenderer {
     }
 
     // UNLOCKED MODE: Integrated Match Prep Card ("出勤战备台")
-    const topic = core.workplaceTopics[core.currentTopicIndex] ?? core.workplaceTopics[0];
     const prepY = monRect.y + monRect.h + gap3;
     const prepRect: Rect = { x: contentX, y: prepY, w: contentW, h: prepCardH };
 
@@ -6750,19 +6833,21 @@ export class CanvasRenderer {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // 1. Topic Row (Top Half of Prep Card)
-    const topicIcons: ('flame' | 'bolt' | 'burst' | 'clock' | 'warning' | 'sparkle')[] = [
-      'flame',
-      'bolt',
-      'burst',
-      'clock',
-      'warning',
-      'sparkle',
-    ];
-    const tIcon = topicIcons[core.currentTopicIndex % topicIcons.length];
-    this.drawVectorIcon(ctx, tIcon, prepRect.x + 18 * scale, prepRect.y + 19 * scale, 6.5 * scale, '#F59E0B', '#FDE047');
+    // 1. Topic / Practice Header Row (Top of Prep Card, original card layout without tabs)
+    const topic = core.workplaceTopics[core.currentTopicIndex] ?? core.workplaceTopics[0];
+    const isTopicMode = core.lobbyMode === 'topic';
+    const isEasyTut = !isTopicMode && core.difficulty === 'easy';
+    const tIcon: 'flame' | 'bolt' = isTopicMode ? 'flame' : 'bolt';
+    this.drawVectorIcon(
+      ctx,
+      tIcon,
+      prepRect.x + 18 * scale,
+      prepRect.y + 19 * scale,
+      6.5 * scale,
+      isTopicMode ? '#10B981' : '#38BDF8',
+      '#FEF08A'
+    );
 
-    // Single non-overlapping Topic Mode Toggle Button
     const actionBtnW = 76 * scale;
     const actionRect: Rect = {
       x: prepRect.x + prepRect.w - actionBtnW - 12 * scale,
@@ -6771,67 +6856,73 @@ export class CanvasRenderer {
       h: 22 * scale,
     };
     const titleStartX = prepRect.x + 28 * scale;
-    const maxTitleW = Math.max(80 * scale, actionRect.x - titleStartX - 8 * scale);
+    const maxTitleW = Math.max(76 * scale, actionRect.x - titleStartX - 8 * scale);
     ctx.fillStyle = '#F8FAFC';
     ctx.font = `900 ${this.fs(12, scale, 10.5)}px ${FONT_STACK}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const isDaily = core.topicMode === 'daily';
-    const topicPrefix = isDaily ? '今日话题' : '自由换题';
-    const fullTopicTitle = `${topicPrefix} · ${topic.title}`;
-    const rawTitleW = ctx.measureText(fullTopicTitle).width;
+    const fullTitleText = isTopicMode
+      ? `今日话题(${core.dailyDateKey.slice(5)}) · ${topic.title}`
+      : isEasyTut
+      ? '专项练习 · 新手教学(2波)'
+      : '专项练习 · 独立关卡';
+    const rawTitleW = ctx.measureText(fullTitleText).width;
     const titleFit = rawTitleW > maxTitleW ? maxTitleW / rawTitleW : 1;
     ctx.save();
     ctx.translate(titleStartX, prepRect.y + 21 * scale);
     if (titleFit < 1) ctx.scale(titleFit, 1);
-    ctx.fillText(fullTopicTitle, 0, 0);
+    ctx.fillText(fullTitleText, 0, 0);
     ctx.restore();
 
     core.uiButtons.push({
-      id: 'lobby_topic_toggle_btn',
+      id: 'lobby_mode_toggle_btn',
       rect: actionRect,
-      action: () => {
-        if (isDaily) core.shuffleTopic();
-        else core.toggleDailyTopic();
-      },
+      action: () => core.toggleLobbyMode(),
     });
     this.roundRectPath(ctx, actionRect.x, actionRect.y, actionRect.w, actionRect.h, 6 * scale);
-    ctx.fillStyle = isDaily ? '#064E3B' : '#1E2D48';
+    ctx.fillStyle = isTopicMode ? '#163454' : '#064E3B';
     ctx.fill();
     ctx.strokeStyle = COLORS.inkDark;
     ctx.lineWidth = 1.5;
     ctx.stroke();
-    ctx.strokeStyle = isDaily ? '#10B981' : '#38BDF8';
+    ctx.strokeStyle = isTopicMode ? '#38BDF8' : '#10B981';
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.font = `800 ${this.fs(8.5, scale, 7.5)}px ${FONT_STACK}`;
     this.drawIconTextRow(
       ctx,
-      isDaily ? 'bolt' : 'replay',
-      isDaily ? '切换练习' : '回今日题',
+      isTopicMode ? 'bolt' : 'flame',
+      isTopicMode ? '切换练习' : '今日话题',
       actionRect.x + actionRect.w * 0.5,
       actionRect.y + actionRect.h * 0.5 + 0.5,
       4.2 * scale,
       3.5 * scale,
-      isDaily ? '#A7F3D0' : '#FFFFFF',
-      isDaily ? '#FDE047' : '#38BDF8',
+      '#FFFFFF',
+      isTopicMode ? '#38BDF8' : '#10B981',
       COLORS.inkDark
     );
 
-    // Topic subtitle description & Streak Honor Badge with generous breathing room
-    ctx.fillStyle = topic.isSeasonal ? '#FDE047' : '#94A3B8';
+    // Subtitle description & Streak Honor Badge
+    ctx.fillStyle = isTopicMode ? (topic.isSeasonal ? '#FDE047' : '#94A3B8') : '#38BDF8';
     ctx.font = `700 ${this.fs(10, scale, 8.8)}px ${FONT_STACK}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const seasonalPrefix = topic.isSeasonal ? `[${topic.seasonalTag ?? '国内限定'}] ` : '';
-    const topicSub =
-      this.wrapText(ctx, `${seasonalPrefix}${topic.subtitle}`, prepRect.w - 32 * scale, 1)[0] ??
-      topic.subtitle;
-    ctx.fillText(topicSub, prepRect.x + 16 * scale, prepRect.y + 34 * scale);
+    const seasonalPrefix = isTopicMode && topic.isSeasonal ? `[${topic.seasonalTag ?? '国内限定'}] ` : '';
+    const rawSub = isTopicMode
+      ? `${seasonalPrefix}${topic.subtitle}`
+      : isEasyTut
+      ? '第1波基础断章教学 · 第2波冰冻「不」与金词教学'
+      : core.difficulty === 'normal'
+      ? '标准专项特训 · 120s 5格3式 4波挑战'
+      : '困难高压特训 · 180s 锁槽暗语 5波挑战';
+    const subText = this.wrapText(ctx, rawSub, prepRect.w - 32 * scale, 1)[0] ?? rawSub;
+    ctx.fillText(subText, prepRect.x + 16 * scale, prepRect.y + 34 * scale);
 
     const badge = core.getStreakHonorBadge();
-    const streakText = `连胜打卡：${core.getActiveDailyStreak()}天 · 勋章[${badge.title}]`;
-    ctx.fillStyle = badge.color;
+    const streakText = isTopicMode
+      ? `连胜打卡：${core.getActiveDailyStreak()}天 · 勋章[${badge.title}]`
+      : '专项练习模式 · 成绩计入个人最佳与语录墙';
+    ctx.fillStyle = isTopicMode ? badge.color : '#34D399';
     ctx.font = `800 ${this.fs(8.8, scale, 7.8)}px ${FONT_STACK}`;
     ctx.fillText(streakText, prepRect.x + 16 * scale, prepRect.y + 51 * scale);
 
@@ -6843,11 +6934,39 @@ export class CanvasRenderer {
     ctx.lineTo(prepRect.x + prepRect.w - 12 * scale, prepRect.y + 63 * scale);
     ctx.stroke();
 
-    // 2. Difficulty Segmented Keycaps (Tetris-style escalating speed, density, length & rule openness)
-    const diffs: { id: 'easy' | 'normal' | 'hell'; label: string; desc: string; accent: string; locked: boolean }[] = [
-      { id: 'easy', label: '轻松', desc: '60s·3格正装·2波', accent: '#38BDF8', locked: false },
-      { id: 'normal', label: '标准', desc: '120s·5格3式·4波', accent: '#F59E0B', locked: false },
-      { id: 'hell', label: '困难', desc: '180s·锁槽暗语·5波', accent: '#F43F5E', locked: false },
+    // 2. Difficulty Segmented Keycaps (strict single-selection visual + gold star for cleared)
+    const diffs: {
+      id: 'easy' | 'normal' | 'hell';
+      label: string;
+      desc: string;
+      accent: string;
+      selBg: string;
+      locked: boolean;
+    }[] = [
+      {
+        id: 'easy',
+        label: '轻松',
+        desc: isTopicMode ? '60s·3格2式·2波' : '60s·新手教学·2波',
+        accent: '#38BDF8',
+        selBg: '#163454',
+        locked: false,
+      },
+      {
+        id: 'normal',
+        label: '标准',
+        desc: '120s·5格3式·4波',
+        accent: '#F59E0B',
+        selBg: '#3A260C',
+        locked: false,
+      },
+      {
+        id: 'hell',
+        label: '困难',
+        desc: '180s·锁槽暗语·5波',
+        accent: '#F43F5E',
+        selBg: '#3D1322',
+        locked: false,
+      },
     ];
     const diffGap = 6 * scale;
     const diffBtnW = (prepRect.w - 24 * scale - diffGap * 2) / 3;
@@ -6875,14 +6994,26 @@ export class CanvasRenderer {
       ctx.fill();
 
       this.roundRectPath(ctx, bx, by + pressOff, diffBtnW, diffBtnH - lipH, 8 * scale);
-      ctx.fillStyle = d.locked ? '#090E18' : isSelected ? '#1E2F4C' : '#0E1524';
+      ctx.fillStyle = d.locked ? '#090E18' : isSelected ? d.selBg : '#0B101C';
       ctx.fill();
       ctx.strokeStyle = COLORS.inkDark;
       ctx.lineWidth = 1.8;
       ctx.stroke();
       if (isSelected) {
         ctx.strokeStyle = d.accent;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Top active accent bar inside selected keycap so active selection is unmistakable
+        ctx.save();
+        this.roundRectPath(ctx, bx + 1.5, by + pressOff + 1.5, diffBtnW - 3, diffBtnH - lipH - 3, 6.5 * scale);
+        ctx.clip();
+        ctx.fillStyle = d.accent;
+        ctx.fillRect(bx, by + pressOff, diffBtnW, 3 * scale);
+        ctx.restore();
+      } else {
+        ctx.strokeStyle = '#1E293B';
+        ctx.lineWidth = 1;
         ctx.stroke();
       }
 
@@ -6890,46 +7021,37 @@ export class CanvasRenderer {
       if (d.locked) {
         this.drawPadlockIcon(ctx, bx + diffBtnW - 9 * scale, by + pressOff + 8 * scale, 3.6 * scale, '#64748B');
       } else if (cleared) {
-        const sx = bx + diffBtnW - 8.5 * scale;
-        const sy = by + pressOff + 8.5 * scale;
-        const sr = 5.2 * scale;
-        ctx.fillStyle = '#10B981';
-        ctx.strokeStyle = COLORS.inkDark;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        // Use a subtle gold star for cleared state (never a checkmark that looks like selection)
+        this.drawStarIcon(
+          ctx,
+          bx + diffBtnW - 8.5 * scale,
+          by + pressOff + 9.5 * scale,
+          4.2 * scale,
+          true,
+          '#FACC15'
+        );
+      }
 
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = Math.max(1.5, 1.7 * scale);
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
+      if (isSelected) {
+        ctx.fillStyle = d.accent;
         ctx.beginPath();
-        ctx.moveTo(sx - sr * 0.45, sy + sr * 0.05);
-        ctx.lineTo(sx - sr * 0.1, sy + sr * 0.4);
-        ctx.lineTo(sx + sr * 0.48, sy - sr * 0.35);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = isSelected ? d.accent : '#334155';
-        ctx.beginPath();
-        ctx.arc(bx + diffBtnW - 7 * scale, by + pressOff + 7 * scale, 2.2 * scale, 0, Math.PI * 2);
+        ctx.arc(bx + 8 * scale, by + pressOff + 10 * scale, 2.8 * scale, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      ctx.fillStyle = d.locked ? '#64748B' : isSelected ? '#FFFFFF' : '#CBD5E1';
+      ctx.fillStyle = d.locked ? '#64748B' : isSelected ? '#FFFFFF' : '#94A3B8';
       ctx.font = `900 ${this.fs(11.5, scale, 10)}px ${FONT_STACK}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(d.label, bx + diffBtnW * 0.5, by + pressOff + 14 * scale);
+      ctx.fillText(d.label, bx + diffBtnW * 0.5, by + pressOff + 14.5 * scale);
 
-      ctx.fillStyle = d.locked ? '#94A3B8' : isSelected ? d.accent : '#64748B';
+      ctx.fillStyle = d.locked ? '#64748B' : isSelected ? d.accent : '#64748B';
       ctx.font = `700 ${this.fs(7.6, scale, 6.8)}px ${FONT_STACK}`;
       const descFitW = Math.max(30 * scale, diffBtnW - 8 * scale);
       const rawDescW = ctx.measureText(d.desc).width;
       const descScale = rawDescW > descFitW ? descFitW / rawDescW : 1;
       ctx.save();
-      ctx.translate(bx + diffBtnW * 0.5, by + pressOff + 27 * scale);
+      ctx.translate(bx + diffBtnW * 0.5, by + pressOff + 27.5 * scale);
       if (descScale < 1) ctx.scale(descScale, 1);
       ctx.fillText(d.desc, 0, 0);
       ctx.restore();
@@ -7007,17 +7129,12 @@ export class CanvasRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText('划切废字 · 点选好词 · 拼句甩回老板', cx, fireRect.y + fireRect.h + 10 * scale);
 
-    // Prominent Bottom Action Dock below Hero CTA: [工位语录墙] + [重温教学]
-    const dockGap = 8 * scale;
+    // Prominent Bottom Action Dock below Hero CTA: [工位语录墙] (full width)
     const dockY = fireRect.y + fireRect.h + 24 * scale;
     const dockH = 38 * scale;
-    const qwBtnW = Math.round((fireBtnW - dockGap) * 0.62);
-    const tutBtnW = fireBtnW - dockGap - qwBtnW;
+    const qwRect: Rect = { x: fireRect.x, y: dockY, w: fireBtnW, h: dockH };
 
-    const qwRect: Rect = { x: fireRect.x, y: dockY, w: qwBtnW, h: dockH };
-    const tutRect: Rect = { x: qwRect.x + qwBtnW + dockGap, y: dockY, w: tutBtnW, h: dockH };
-
-    // Left: Prominent Warm-Gold "工位语录墙" Button
+    // Prominent Warm-Gold "工位语录墙" Button
     core.uiButtons.push({
       id: 'lobby_quotewall',
       rect: qwRect,
@@ -7082,51 +7199,8 @@ export class CanvasRenderer {
     ctx.fillText(tagStr, tagX + tagW * 0.5, tagY + tagH * 0.5 + 0.5);
     ctx.restore();
 
-    // Right: Clean Secondary "重温教学" Button
-    core.uiButtons.push({
-      id: 'lobby_replay_tut',
-      rect: tutRect,
-      action: () => core.startTutorialMatch(),
-    });
-    const tutPressed = core.pressedButtonId === 'lobby_replay_tut';
-    const tutOffset = tutPressed ? 2 * scale : 0;
-    const tutLip = 4 * scale;
-
-    ctx.save();
-    this.roundRectPath(ctx, tutRect.x, tutRect.y + tutLip + tutOffset, tutRect.w, tutRect.h - tutLip, 9 * scale);
-    ctx.fillStyle = '#060A13';
-    ctx.fill();
-    ctx.strokeStyle = COLORS.inkDark;
-    ctx.lineWidth = OUTER_STROKE_W;
-    ctx.stroke();
-
-    const tutFaceH = tutRect.h - tutLip;
-    this.roundRectPath(ctx, tutRect.x, tutRect.y + tutOffset, tutRect.w, tutFaceH, 9 * scale);
-    ctx.fillStyle = '#111A29';
-    ctx.fill();
-    ctx.strokeStyle = COLORS.inkDark;
-    ctx.lineWidth = OUTER_STROKE_W;
-    ctx.stroke();
-    ctx.strokeStyle = '#22334F';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-
-    ctx.font = `800 ${this.fs(10.5, scale, 9)}px ${FONT_STACK}`;
-    this.drawIconTextRow(
-      ctx,
-      'scissors',
-      '重温教学',
-      tutRect.x + tutRect.w * 0.5,
-      tutRect.y + tutOffset + tutFaceH * 0.5 + 0.5,
-      4.5 * scale,
-      3.5 * scale,
-      '#A7F3D0',
-      '#34D399'
-    );
-    ctx.restore();
-
     // 6. Persistent Lobby Bottom Footer ("工位速报 & 三步通关秘籍", fills empty 1/4 screen on tall mobile viewports)
-    const footerTop = tutRect.y + tutRect.h + 10 * scale;
+    const footerTop = qwRect.y + qwRect.h + 10 * scale;
     const footerAvailH = availBot - footerTop;
     if (footerAvailH >= 32 * scale) {
       const footerH = Math.min(footerAvailH, Math.max(38 * scale, Math.min(64 * scale, footerAvailH * 0.88)));
@@ -8011,7 +8085,7 @@ export class CanvasRenderer {
       core,
       { x: cx, y: btnY, w: saveW, h: btnH },
       'poster_save',
-      '保存这张海报',
+      '存为图片分享',
       '#14695A',
       '#FFFFFF',
       () => core.exportSnapshotCard({ x: cx, y: posterY, w: cardW, h: posterH }, '工位反杀金句海报.png'),
@@ -8368,7 +8442,9 @@ export class CanvasRenderer {
     );
 
     const streakSuffix = sum.dailyStreak && sum.dailyStreak > 0 ? ` · ${sum.dailyStreak}天连胜` : '';
-    const subMasthead = `${sum.topicMode === 'daily' ? '今日同题' : '自由对线'} · ${sum.topicTitle} · ${sum.difficultyLabel}${streakSuffix}`;
+    const subMasthead = sum.topicMode === 'daily'
+      ? `今日同题 · ${sum.topicTitle} · ${sum.difficultyLabel}${streakSuffix}`
+      : `专项练习 · ${sum.difficultyLabel}模式`;
     ctx.fillStyle = '#E2E8F0';
     ctx.font = `700 ${this.fs(8.8, scale, 7.5)}px ${FONT_STACK}`;
     ctx.textAlign = 'center';
@@ -8441,8 +8517,8 @@ export class CanvasRenderer {
     const infoW = cx + padX + innerW - 8 * scale - infoX;
     const outcomeTag = sum.isTutorial
       ? sum.victory
-        ? '特训达成'
-        : '特训中断'
+        ? '教学通关'
+        : '再试一次'
       : sum.victory
       ? '准时下班'
       : isOvertime
@@ -8725,7 +8801,7 @@ export class CanvasRenderer {
         core,
         { x: cx, y: btnY, w: saveW, h: btnH },
         'cmp_save',
-        '保存对照图',
+        '存为图片分享',
         '#14695A',
         '#FFFFFF',
         () => core.exportSnapshotCard(posterRect, '字面意思_原话反杀对照图.png'),
@@ -8762,7 +8838,7 @@ export class CanvasRenderer {
         core,
         { x: cx, y: btnY, w: saveW, h: btnH },
         'cmp_save',
-        '保存对照战报',
+        '存为图片分享',
         '#14695A',
         '#FFFFFF',
         () => core.exportSnapshotCard(posterRect, '字面意思_战报对照图.png'),

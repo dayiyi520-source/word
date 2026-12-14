@@ -212,6 +212,12 @@ export class PlatformAdapter implements IPlatformAdapter {
     }
   }
 
+  public exportCanvasSnapshotAsync(
+    cropLogical?: { x: number; y: number; w: number; h: number }
+  ): Promise<string | null> {
+    return Promise.resolve(this.exportCanvasSnapshot(cropLogical));
+  }
+
   public triggerShareDownload(dataUrl: string, filename = 'workplace_diagnosis.png'): boolean {
     try {
       const link = document.createElement('a');
