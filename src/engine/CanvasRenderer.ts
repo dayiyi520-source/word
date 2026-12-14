@@ -8036,19 +8036,16 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  private drawCutHighlightSentence(
+  private layoutCutHighlightLines(
     ctx: CanvasRenderingContext2D,
     sourceSentence: string,
     counterSentence: string,
-    x: number,
-    firstLineCenterY: number,
     maxW: number,
     maxLines: number,
-    lineH: number,
     fontPx: number,
     scale: number,
     showQuoteMarks = true
-  ): number {
+  ): { text: string; kept: boolean; isQuoteMark: boolean }[][] {
     const runs = computeQuoteCutRuns(sourceSentence, counterSentence);
     interface DiffChar {
       ch: string;
@@ -8070,53 +8067,62 @@ export class CanvasRenderer {
 
     const regFont = `600 ${fontPx}px ${FONT_STACK}`;
     const boldFont = `900 ${fontPx}px ${FONT_STACK}`;
+    const transitionPad = 2.6 * scale;
 
-    const measureChar = (c: DiffChar): number => {
+    const charW = (c: DiffChar): number => {
       ctx.font = c.kept ? boldFont : regFont;
-      return ctx.measureText(c.ch).width + (c.kept ? 0.6 * scale : 0);
+      return ctx.measureText(c.ch).width;
     };
 
-    const lines: DiffChar[][] = [];
+    const stepW = (prev: DiffChar | undefined, cur: DiffChar): number => {
+      const gap = prev && prev.kept !== cur.kept ? transitionPad : 0;
+      return gap + charW(cur);
+    };
+
+    const rawLines: DiffChar[][] = [];
     let curLine: DiffChar[] = [];
     let curW = 0;
 
     for (let idx = 0; idx < chars.length; idx++) {
       const c = chars[idx];
-      const cw = measureChar(c);
-      if (curLine.length > 0 && curW + cw > maxW) {
-        if (lines.length + 1 >= maxLines) {
+      const prev = curLine[curLine.length - 1];
+      const sw = stepW(prev, c);
+      const trailingPad = c.kept ? 1.6 * scale : 0;
+      if (curLine.length > 0 && curW + sw + trailingPad > maxW) {
+        if (rawLines.length + 1 >= maxLines) {
           ctx.font = regFont;
           const ellW = ctx.measureText('...').width;
-          while (curLine.length > 0 && curW + ellW > maxW) {
+          while (curLine.length > 0) {
+            const lastChar = curLine[curLine.length - 1];
+            const ellGap = lastChar.kept ? transitionPad : 0;
+            if (curW + ellGap + ellW <= maxW) break;
             const popped = curLine.pop()!;
-            curW -= measureChar(popped);
+            const newPrev = curLine[curLine.length - 1];
+            curW -= stepW(newPrev, popped);
           }
           for (const ec of ['.', '.', '.']) {
             curLine.push({ ch: ec, kept: false, isQuoteMark: true });
           }
-          lines.push(curLine);
+          rawLines.push(curLine);
           curLine = [];
           break;
         }
-        lines.push(curLine);
+        rawLines.push(curLine);
         curLine = [c];
-        curW = cw;
+        curW = (c.kept ? 1.6 * scale : 0) + charW(c);
       } else {
+        if (curLine.length === 0 && c.kept) {
+          curW += 1.6 * scale;
+        }
         curLine.push(c);
-        curW += cw;
+        curW += sw;
       }
     }
-    if (curLine.length > 0 && lines.length < maxLines) {
-      lines.push(curLine);
+    if (curLine.length > 0 && rawLines.length < maxLines) {
+      rawLines.push(curLine);
     }
 
-    ctx.save();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-
-    lines.forEach((lineChars, lineIdx) => {
-      const cy = firstLineCenterY + lineIdx * lineH;
-      // Merge consecutive characters sharing kept/isQuoteMark into clean spans
+    return rawLines.map((lineChars) => {
       const spans: { text: string; kept: boolean; isQuoteMark: boolean }[] = [];
       for (const c of lineChars) {
         const last = spans[spans.length - 1];
@@ -8126,27 +8132,72 @@ export class CanvasRenderer {
           spans.push({ text: c.ch, kept: c.kept, isQuoteMark: c.isQuoteMark });
         }
       }
+      return spans;
+    });
+  }
 
+  private drawCutHighlightSentence(
+    ctx: CanvasRenderingContext2D,
+    sourceSentence: string,
+    counterSentence: string,
+    x: number,
+    firstLineCenterY: number,
+    maxW: number,
+    maxLines: number,
+    lineH: number,
+    fontPx: number,
+    scale: number,
+    showQuoteMarks = true
+  ): number {
+    const lines = this.layoutCutHighlightLines(
+      ctx,
+      sourceSentence,
+      counterSentence,
+      maxW,
+      maxLines,
+      fontPx,
+      scale,
+      showQuoteMarks
+    );
+
+    const regFont = `600 ${fontPx}px ${FONT_STACK}`;
+    const boldFont = `900 ${fontPx}px ${FONT_STACK}`;
+    const transitionPad = 2.6 * scale;
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    lines.forEach((spans, lineIdx) => {
+      const cy = firstLineCenterY + lineIdx * lineH;
       let drawX = x;
+      let prevSp: { kept: boolean } | undefined;
+
       for (const sp of spans) {
+        if (prevSp && prevSp.kept !== sp.kept) {
+          drawX += transitionPad;
+        } else if (!prevSp && sp.kept) {
+          drawX += 1.6 * scale;
+        }
+
         ctx.font = sp.kept ? boldFont : regFont;
         const spW = ctx.measureText(sp.text).width;
 
         if (sp.kept) {
-          const padH = 1.2 * scale;
-          const boxH = fontPx * 1.18;
+          const padX = 1.6 * scale;
+          const boxH = fontPx * 1.24;
           this.roundRectPath(
             ctx,
-            drawX - padH * 0.4,
+            drawX - padX,
             cy - boxH * 0.5,
-            spW + padH * 0.8,
+            spW + padX * 2,
             boxH,
-            3 * scale
+            3.5 * scale
           );
           ctx.fillStyle = '#FEF08A';
           ctx.fill();
           ctx.strokeStyle = '#DC2626';
-          ctx.lineWidth = Math.max(1, 1.1 * scale);
+          ctx.lineWidth = Math.max(1, 1.15 * scale);
           ctx.stroke();
 
           ctx.fillStyle = '#991B1B';
@@ -8158,14 +8209,15 @@ export class CanvasRenderer {
           ctx.fillStyle = '#78716C';
           ctx.fillText(sp.text, drawX, cy + 0.3);
 
-          ctx.strokeStyle = 'rgba(201, 59, 43, 0.82)';
+          ctx.strokeStyle = 'rgba(201, 59, 43, 0.8)';
           ctx.lineWidth = Math.max(1.2, 1.35 * scale);
           ctx.beginPath();
-          ctx.moveTo(drawX, cy + 0.5);
-          ctx.lineTo(drawX + spW, cy - 0.3);
+          ctx.moveTo(drawX + 0.4 * scale, cy + 0.5);
+          ctx.lineTo(drawX + spW - 0.4 * scale, cy - 0.3);
           ctx.stroke();
         }
-        drawX += spW + (sp.kept ? 0.6 * scale : 0);
+        drawX += spW;
+        prevSp = sp;
       }
     });
 
@@ -8185,40 +8237,92 @@ export class CanvasRenderer {
 
     const cardW = Math.min(stage.w - 22 * scale, 344 * scale);
     const btnH = 38 * scale;
-    const btnGapTop = 10 * scale;
-    const maxPosterH = stage.h - 20 * scale - btnGapTop - btnH;
+    const btnGapTop = 12 * scale;
+    const maxPosterH = stage.h - 22 * scale - btnGapTop - btnH;
 
+    const padX = 14 * scale;
+    const innerW = cardW - padX * 2;
     const pairs = sum.topQuotes.slice(0, 3);
     const pairCount = pairs.length;
-    const headH = 44 * scale;
-    const heroH = 56 * scale;
-    const secLabelH = 18 * scale;
-    const footH = 28 * scale;
-    const fixedChromeH = headH + 8 * scale + heroH + 8 * scale + secLabelH + 4 * scale + 8 * scale + footH + 6 * scale;
 
-    let pairH = 92 * scale;
-    let pairGap = 6 * scale;
-    let pairsBlockH = 92 * scale;
+    // Pre-measure each pair's wrapped original lines so cards hug content cleanly (no dead middle gap)
+    const origTagW = 28 * scale;
+    const diffMaxW = innerW - origTagW - 24 * scale;
+    const diffFontPx = this.fs(pairCount === 1 ? 12 : pairCount === 2 ? 11.2 : 10.6, scale, 9.2);
+    const diffLineH = Math.round(diffFontPx * 1.46);
+    const maxOrigLines = 2;
 
-    if (pairCount === 0) {
-      pairsBlockH = Math.min(126 * scale, Math.max(88 * scale, maxPosterH - fixedChromeH));
-    } else if (pairCount === 1) {
-      pairH = Math.min(144 * scale, Math.max(106 * scale, maxPosterH - fixedChromeH));
-      pairsBlockH = pairH;
-    } else if (pairCount === 2) {
-      pairGap = 7 * scale;
-      pairH = Math.min(114 * scale, Math.max(92 * scale, Math.floor((maxPosterH - fixedChromeH - pairGap) / 2)));
-      pairsBlockH = pairH * 2 + pairGap;
-    } else {
-      pairGap = 6 * scale;
-      pairH = Math.min(102 * scale, Math.max(82 * scale, Math.floor((maxPosterH - fixedChromeH - pairGap * 2) / 3)));
-      pairsBlockH = pairH * 3 + pairGap * 2;
+    const pairLineCounts = pairs.map((q) => {
+      const wrapped = this.layoutCutHighlightLines(
+        ctx,
+        q.sourceSentence || '（老板派活长句）',
+        q.text,
+        diffMaxW,
+        maxOrigLines,
+        diffFontPx,
+        scale,
+        true
+      );
+      return Math.max(1, wrapped.length);
+    });
+
+    // Balanced vertical rhythm across top, middle, and bottom
+    let headH = 50 * scale;
+    let heroH = 66 * scale;
+    let secLabelH = 20 * scale;
+    let footH = 32 * scale;
+    let sectionGap = 11 * scale;
+    let pairGap = 10 * scale;
+    let innerMetaY = 14 * scale;
+    let innerOrigOffset = 34 * scale;
+    let sepAfterOrig = 7 * scale;
+    let cntAfterSep = 14 * scale;
+    let innerBotPad = 16 * scale;
+
+    const calcPairHeights = (): number[] =>
+      pairLineCounts.map((lc) => {
+        const origBottom = innerOrigOffset + (lc - 1) * diffLineH + diffFontPx * 0.6;
+        const counterY = origBottom + sepAfterOrig + cntAfterSep;
+        return Math.round(counterY + innerBotPad);
+      });
+
+    let pairHeights = calcPairHeights();
+    let pairsBlockH =
+      pairCount === 0
+        ? 104 * scale
+        : pairHeights.reduce((a, b) => a + b, 0) + pairGap * Math.max(0, pairCount - 1);
+
+    const calcChromeH = (): number =>
+      headH + sectionGap + heroH + sectionGap + secLabelH + 8 * scale + sectionGap + footH + 10 * scale;
+
+    let desiredPosterH = Math.round(calcChromeH() + pairsBlockH);
+
+    // Gentle compression fallback only on unusually short viewports
+    if (desiredPosterH > maxPosterH) {
+      const ratio = Math.max(0.76, maxPosterH / desiredPosterH);
+      headH = Math.round(headH * ratio);
+      heroH = Math.round(heroH * ratio);
+      secLabelH = Math.round(secLabelH * ratio);
+      footH = Math.round(footH * ratio);
+      sectionGap = Math.max(6 * scale, Math.round(sectionGap * ratio));
+      pairGap = Math.max(6 * scale, Math.round(pairGap * ratio));
+      innerMetaY = Math.max(11 * scale, Math.round(innerMetaY * ratio));
+      innerOrigOffset = Math.max(26 * scale, Math.round(innerOrigOffset * ratio));
+      sepAfterOrig = Math.max(5 * scale, Math.round(sepAfterOrig * ratio));
+      cntAfterSep = Math.max(11 * scale, Math.round(cntAfterSep * ratio));
+      innerBotPad = Math.max(12 * scale, Math.round(innerBotPad * ratio));
+      pairHeights = calcPairHeights();
+      pairsBlockH =
+        pairCount === 0
+          ? Math.max(82 * scale, maxPosterH - calcChromeH())
+          : pairHeights.reduce((a, b) => a + b, 0) + pairGap * Math.max(0, pairCount - 1);
+      desiredPosterH = Math.round(calcChromeH() + pairsBlockH);
     }
 
-    const posterH = Math.min(maxPosterH, Math.round(fixedChromeH + pairsBlockH));
+    const posterH = Math.min(maxPosterH, desiredPosterH);
     const totalStackH = posterH + btnGapTop + btnH;
     const cx = stage.x + (stage.w - cardW) * 0.5;
-    const posterY = stage.y + Math.max(10 * scale, (stage.h - totalStackH) * 0.5);
+    const posterY = stage.y + Math.max(11 * scale, (stage.h - totalStackH) * 0.5);
     const posterRect: Rect = { x: cx, y: posterY, w: cardW, h: posterH };
 
     // =========================================================================
@@ -8248,15 +8352,15 @@ export class CanvasRenderer {
     ctx.stroke();
 
     ctx.textBaseline = 'middle';
-    ctx.font = `900 ${this.fs(13.5, scale, 11.5)}px ${FONT_STACK}`;
+    ctx.font = `900 ${this.fs(14, scale, 11.5)}px ${FONT_STACK}`;
     this.drawIconTextRow(
       ctx,
       'scissors',
       '《字面意思》· 原话 vs 反杀对照',
       cx + cardW * 0.41,
-      posterY + 16 * scale,
+      posterY + headH * 0.38,
       6.5 * scale,
-      4.5 * scale,
+      5 * scale,
       '#FEF9C3',
       '#FDE047',
       COLORS.inkDark,
@@ -8266,10 +8370,10 @@ export class CanvasRenderer {
     const streakSuffix = sum.dailyStreak && sum.dailyStreak > 0 ? ` · ${sum.dailyStreak}天连胜` : '';
     const subMasthead = `${sum.topicMode === 'daily' ? '今日同题' : '自由对线'} · ${sum.topicTitle} · ${sum.difficultyLabel}${streakSuffix}`;
     ctx.fillStyle = '#E2E8F0';
-    ctx.font = `700 ${this.fs(8.4, scale, 7.2)}px ${FONT_STACK}`;
+    ctx.font = `700 ${this.fs(8.8, scale, 7.5)}px ${FONT_STACK}`;
     ctx.textAlign = 'center';
-    const subFit = this.wrapText(ctx, subMasthead, cardW - 86 * scale, 1)[0] ?? subMasthead;
-    ctx.fillText(subFit, cx + cardW * 0.41, posterY + 34 * scale);
+    const subFit = this.wrapText(ctx, subMasthead, cardW - 90 * scale, 1)[0] ?? subMasthead;
+    ctx.fillText(subFit, cx + cardW * 0.41, posterY + headH * 0.74);
 
     // Tilted Grade Stamp
     const gradeColor =
@@ -8281,10 +8385,10 @@ export class CanvasRenderer {
         ? '#0369A1'
         : '#334155';
     ctx.save();
-    ctx.translate(cx + cardW - 33 * scale, posterY + headH * 0.5 + 3 * scale);
+    ctx.translate(cx + cardW - 34 * scale, posterY + headH * 0.5 + 2 * scale);
     ctx.rotate(-0.14);
-    const stampW = 44 * scale;
-    const stampH = 26 * scale;
+    const stampW = 46 * scale;
+    const stampH = 28 * scale;
     this.roundRectPath(ctx, -stampW * 0.5, -stampH * 0.5, stampW, stampH, 5 * scale);
     ctx.fillStyle = COLORS.kraftTileTop;
     ctx.fill();
@@ -8293,17 +8397,14 @@ export class CanvasRenderer {
     ctx.stroke();
     ctx.fillStyle = gradeColor;
     ctx.textAlign = 'center';
-    ctx.font = `900 ${this.fs(13.5, scale, 11)}px ${MONO_STACK}`;
-    ctx.fillText(sum.damageGrade, 0, -2.5 * scale);
-    ctx.font = `800 ${this.fs(6.6, scale, 5.8)}px ${FONT_STACK}`;
-    ctx.fillText('战绩评级', 0, 8 * scale);
+    ctx.font = `900 ${this.fs(14, scale, 11)}px ${MONO_STACK}`;
+    ctx.fillText(sum.damageGrade, 0, -3 * scale);
+    ctx.font = `800 ${this.fs(6.8, scale, 6)}px ${FONT_STACK}`;
+    ctx.fillText('战绩评级', 0, 8.5 * scale);
     ctx.restore();
 
-    const padX = 14 * scale;
-    const innerW = cardW - padX * 2;
-
     // 2. Boss Reaction + Verdict + Compact Stats Strip
-    const heroY = posterY + headH + 8 * scale;
+    const heroY = posterY + headH + sectionGap;
     this.roundRectPath(ctx, cx + padX, heroY, innerW, heroH, 10 * scale);
     ctx.fillStyle = '#0C1322';
     ctx.fill();
@@ -8311,27 +8412,33 @@ export class CanvasRenderer {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    const portW = 48 * scale;
+    const portPad = 5 * scale;
+    const portW = Math.round(heroH * 0.8);
+    const portH = heroH - portPad * 2;
     ctx.save();
-    this.roundRectPath(ctx, cx + padX + 2, heroY + 2, portW, heroH - 4, 8 * scale);
+    this.roundRectPath(ctx, cx + padX + portPad, heroY + portPad, portW, portH, 7 * scale);
     ctx.fillStyle = COLORS.officeWall;
     ctx.fill();
     ctx.clip();
-    const miniDeskY = heroY + heroH - 7 * scale;
+    const miniDeskY = heroY + portPad + portH - 7 * scale;
     this.drawComicBoss(
       ctx,
       core,
-      { x: cx + padX + 1 * scale, y: heroY + 2 * scale, w: portW, h: heroH - 7 * scale },
+      { x: cx + padX + portPad, y: heroY + portPad, w: portW, h: portH - 6 * scale },
       miniDeskY,
       pairs[0]?.bossVisualId ?? sum.bossVisualId ?? 'supervisor_cui',
       sum.victory ? 'dizzy' : 'angry'
     );
     ctx.fillStyle = COLORS.deskTop;
-    ctx.fillRect(cx + padX, miniDeskY, portW + 4, 8 * scale);
+    ctx.fillRect(cx + padX + portPad, miniDeskY, portW, 8 * scale);
     ctx.restore();
+    ctx.strokeStyle = '#243454';
+    ctx.lineWidth = 1.2;
+    this.roundRectPath(ctx, cx + padX + portPad, heroY + portPad, portW, portH, 7 * scale);
+    ctx.stroke();
 
-    const infoX = cx + padX + portW + 9 * scale;
-    const infoW = innerW - portW - 15 * scale;
+    const infoX = cx + padX + portPad + portW + 10 * scale;
+    const infoW = cx + padX + innerW - 8 * scale - infoX;
     const outcomeTag = sum.isTutorial
       ? sum.victory
         ? '特训达成'
@@ -8341,11 +8448,11 @@ export class CanvasRenderer {
       : isOvertime
       ? '加班超时'
       : '忍耐归零';
-    ctx.font = `900 ${this.fs(8, scale, 7)}px ${FONT_STACK}`;
-    const tagPillW = Math.max(46 * scale, ctx.measureText(outcomeTag).width + 10 * scale);
-    const tagPillH = 15 * scale;
-    const tagPillX = cx + padX + innerW - tagPillW - 6 * scale;
-    const tagPillY = heroY + 6 * scale;
+    ctx.font = `900 ${this.fs(8.2, scale, 7)}px ${FONT_STACK}`;
+    const tagPillW = Math.max(48 * scale, ctx.measureText(outcomeTag).width + 12 * scale);
+    const tagPillH = 16 * scale;
+    const tagPillX = cx + padX + innerW - tagPillW - 8 * scale;
+    const tagPillY = heroY + 9 * scale;
     this.roundRectPath(ctx, tagPillX, tagPillY, tagPillW, tagPillH, 4 * scale);
     ctx.fillStyle = sum.victory ? '#065F46' : isOvertime ? '#92400E' : '#9F1239';
     ctx.fill();
@@ -8358,13 +8465,13 @@ export class CanvasRenderer {
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#FDE047';
-    ctx.font = `900 ${this.fs(11.5, scale, 9.8)}px ${FONT_STACK}`;
-    const rankFit = this.wrapText(ctx, `称号：${sum.rankTitle}`, Math.max(60 * scale, tagPillX - infoX - 4 * scale), 1)[0] ?? sum.rankTitle;
-    ctx.fillText(rankFit, infoX, heroY + 14 * scale);
+    ctx.font = `900 ${this.fs(12, scale, 10)}px ${FONT_STACK}`;
+    const rankFit = this.wrapText(ctx, `称号：${sum.rankTitle}`, Math.max(60 * scale, tagPillX - infoX - 6 * scale), 1)[0] ?? sum.rankTitle;
+    ctx.fillText(rankFit, infoX, heroY + 17 * scale);
 
     // 4 Compact Stat Chips inside Summary Strip
-    const statRowY = heroY + 27 * scale;
-    const statChipH = 22 * scale;
+    const statRowY = heroY + heroH - 32 * scale;
+    const statChipH = 24 * scale;
     const statGap = 5 * scale;
     const chipItems = [
       { lbl: '总分', val: `${sum.score}`, col: '#FDE047' },
@@ -8384,25 +8491,25 @@ export class CanvasRenderer {
 
       ctx.textAlign = 'center';
       ctx.fillStyle = st.col;
-      ctx.font = `900 ${this.fs(9.6, scale, 8)}px ${MONO_STACK}`;
-      ctx.fillText(st.val, sx + chipW * 0.5, statRowY + 8.5 * scale);
+      ctx.font = `900 ${this.fs(10.2, scale, 8.5)}px ${MONO_STACK}`;
+      ctx.fillText(st.val, sx + chipW * 0.5, statRowY + 9 * scale);
       ctx.fillStyle = '#94A3B8';
-      ctx.font = `700 ${this.fs(6.6, scale, 5.8)}px ${FONT_STACK}`;
-      ctx.fillText(st.lbl, sx + chipW * 0.5, statRowY + 17.5 * scale);
+      ctx.font = `700 ${this.fs(6.8, scale, 6)}px ${FONT_STACK}`;
+      ctx.fillText(st.lbl, sx + chipW * 0.5, statRowY + 19 * scale);
     });
 
     // 3. Section Rule Header
-    const secY = heroY + heroH + 8 * scale + secLabelH * 0.5;
+    const secY = heroY + heroH + sectionGap + secLabelH * 0.5;
     ctx.strokeStyle = '#273852';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(cx + padX, secY);
-    ctx.lineTo(cx + cardW * 0.5 - 82 * scale, secY);
-    ctx.moveTo(cx + cardW * 0.5 + 82 * scale, secY);
+    ctx.lineTo(cx + cardW * 0.5 - 84 * scale, secY);
+    ctx.moveTo(cx + cardW * 0.5 + 84 * scale, secY);
     ctx.lineTo(cx + cardW - padX, secY);
     ctx.stroke();
 
-    ctx.font = `900 ${this.fs(9.2, scale, 8)}px ${FONT_STACK}`;
+    ctx.font = `900 ${this.fs(9.5, scale, 8.2)}px ${FONT_STACK}`;
     this.drawIconTextRow(
       ctx,
       'sparkle',
@@ -8410,13 +8517,13 @@ export class CanvasRenderer {
       cx + cardW * 0.5,
       secY,
       4.5 * scale,
-      4 * scale,
+      4.5 * scale,
       '#38BDF8',
       '#FDE047'
     );
 
     // 4. Original vs Counter Comparison Pair Cards
-    const pairsTopY = heroY + heroH + 8 * scale + secLabelH + 4 * scale;
+    const pairsTopY = heroY + heroH + sectionGap + secLabelH + 8 * scale;
 
     if (pairCount === 0) {
       const boxH = pairsBlockH;
@@ -8433,45 +8540,50 @@ export class CanvasRenderer {
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#57534E';
-      ctx.font = `800 ${this.fs(9.2, scale, 8)}px ${FONT_STACK}`;
-      ctx.fillText(`${sum.bossName ?? '老板'} 放狠话：`, cx + padX + 10 * scale, pairsTopY + 18 * scale);
+      ctx.font = `800 ${this.fs(9.5, scale, 8.2)}px ${FONT_STACK}`;
+      ctx.fillText(`${sum.bossName ?? '老板'} 放狠话：`, cx + padX + 11 * scale, pairsTopY + 19 * scale);
 
       ctx.fillStyle = '#1E1B18';
-      ctx.font = `800 ${this.fs(10.5, scale, 9)}px ${FONT_STACK}`;
+      ctx.font = `800 ${this.fs(10.8, scale, 9.2)}px ${FONT_STACK}`;
       const bossLines = this.wrapText(
         ctx,
         sum.bossQuote || '“大家再顶一下，今晚把方案顺便优化完！”',
-        innerW - 20 * scale,
+        innerW - 22 * scale,
         2
       );
       bossLines.forEach((ln, idx) => {
-        ctx.fillText(ln, cx + padX + 10 * scale, pairsTopY + 35 * scale + idx * 14 * scale);
+        ctx.fillText(ln, cx + padX + 11 * scale, pairsTopY + 37 * scale + idx * 15 * scale);
       });
 
       ctx.fillStyle = '#991B1B';
       ctx.font = `900 ${this.fs(11, scale, 9.5)}px ${FONT_STACK}`;
-      ctx.fillText('反杀记录：工位沉默摸鱼中（下局记得切词拼句甩回去！）', cx + padX + 10 * scale, pairsTopY + boxH - 18 * scale);
+      ctx.fillText('反杀记录：工位沉默摸鱼中（下局记得切词拼句甩回去！）', cx + padX + 11 * scale, pairsTopY + boxH - 18 * scale);
     } else {
+      let curPairY = pairsTopY;
       pairs.forEach((q, idx) => {
-        const py = pairsTopY + idx * (pairH + pairGap);
-        this.roundRectPath(ctx, cx + padX, py, innerW, pairH, 10 * scale);
+        const py = curPairY;
+        const curPairH = pairHeights[idx];
+        const origLineCount = pairLineCounts[idx];
+        curPairY += curPairH + pairGap;
+
+        this.roundRectPath(ctx, cx + padX, py, innerW, curPairH, 10 * scale);
         ctx.fillStyle = idx === 0 ? COLORS.kraftTileTop : '#F4E8CF';
         ctx.fill();
         ctx.save();
         ctx.clip();
         ctx.fillStyle = idx === 0 ? COLORS.kraftTileBot : '#E5D1AA';
-        ctx.fillRect(cx + padX, py + pairH - 5 * scale, innerW, 5 * scale);
-        this.drawKraftGrain(ctx, cx + padX, py, innerW, pairH, 41 + idx * 19, scale);
+        ctx.fillRect(cx + padX, py + curPairH - 4.5 * scale, innerW, 4.5 * scale);
+        this.drawKraftGrain(ctx, cx + padX, py, innerW, curPairH, 41 + idx * 19, scale);
         ctx.restore();
         ctx.strokeStyle = COLORS.inkDark;
         ctx.lineWidth = 2.1;
         ctx.stroke();
 
         // Meta row: #rank + Boss name on left, Formula + Damage on right
-        const topRowY = py + 12 * scale;
+        const topRowY = py + innerMetaY;
         const rankChipW = 30 * scale;
         const rankChipH = 14 * scale;
-        this.roundRectPath(ctx, cx + padX + 7 * scale, topRowY - rankChipH * 0.5, rankChipW, rankChipH, 4 * scale);
+        this.roundRectPath(ctx, cx + padX + 8 * scale, topRowY - rankChipH * 0.5, rankChipW, rankChipH, 4 * scale);
         ctx.fillStyle = idx === 0 ? '#9E261B' : idx === 1 ? '#B45309' : '#334155';
         ctx.fill();
         ctx.strokeStyle = COLORS.inkDark;
@@ -8479,46 +8591,40 @@ export class CanvasRenderer {
         ctx.stroke();
 
         ctx.fillStyle = '#FEF9C3';
-        ctx.font = `900 ${this.fs(7.6, scale, 6.6)}px ${MONO_STACK}`;
+        ctx.font = `900 ${this.fs(7.8, scale, 6.8)}px ${MONO_STACK}`;
         ctx.textAlign = 'center';
-        ctx.fillText(`#${idx + 1}`, cx + padX + 7 * scale + rankChipW * 0.5, topRowY + 0.3);
+        ctx.fillText(`#${idx + 1}`, cx + padX + 8 * scale + rankChipW * 0.5, topRowY + 0.3);
 
         ctx.textAlign = 'left';
         ctx.fillStyle = '#57534E';
-        ctx.font = `800 ${this.fs(8.4, scale, 7.2)}px ${FONT_STACK}`;
+        ctx.font = `800 ${this.fs(8.8, scale, 7.5)}px ${FONT_STACK}`;
         ctx.fillText(
           `${q.bossName ?? sum.bossName ?? '老板'}原话`,
-          cx + padX + 7 * scale + rankChipW + 5 * scale,
+          cx + padX + 8 * scale + rankChipW + 6 * scale,
           topRowY + 0.3
         );
 
         const rightStat = `${q.comboTitle}${q.hitWeakness ? '·弱点' : ''} ${q.damage}伤[${q.grade}]`;
         ctx.textAlign = 'right';
         ctx.fillStyle = q.hitWeakness ? '#B91C1C' : '#92400E';
-        ctx.font = `900 ${this.fs(8.2, scale, 7)}px ${MONO_STACK}`;
+        ctx.font = `900 ${this.fs(8.4, scale, 7.2)}px ${MONO_STACK}`;
         const statFit = this.wrapText(ctx, rightStat, innerW * 0.54, 1)[0] ?? rightStat;
-        ctx.fillText(statFit, cx + padX + innerW - 8 * scale, topRowY + 0.3);
+        ctx.fillText(statFit, cx + padX + innerW - 9 * scale, topRowY + 0.3);
 
-        // Original Boss Quote with Cut/Highlight Diff
-        const origTagW = 28 * scale;
-        const origTagH = 14 * scale;
-        const origTagX = cx + padX + 7 * scale;
-        const origStartY = py + (pairCount === 1 ? 34 : 29) * scale;
+        // Original Boss Quote with Cut/Highlight Diff (breathing gap above & around kept words)
+        const origTagH = 15 * scale;
+        const origTagX = cx + padX + 8 * scale;
+        const origStartY = py + innerOrigOffset;
 
         this.roundRectPath(ctx, origTagX, origStartY - origTagH * 0.5, origTagW, origTagH, 3.5 * scale);
         ctx.fillStyle = '#57534E';
         ctx.fill();
         ctx.fillStyle = '#F8FAFC';
         ctx.textAlign = 'center';
-        ctx.font = `800 ${this.fs(7.4, scale, 6.4)}px ${FONT_STACK}`;
+        ctx.font = `800 ${this.fs(7.6, scale, 6.6)}px ${FONT_STACK}`;
         ctx.fillText('原话', origTagX + origTagW * 0.5, origStartY + 0.3);
 
-        const diffX = origTagX + origTagW + 6 * scale;
-        const diffMaxW = innerW - origTagW - 22 * scale;
-        const diffFontPx = this.fs(pairCount === 1 ? 11.2 : pairCount === 2 ? 10 : 9.4, scale, 8.2);
-        const diffLineH = Math.round(diffFontPx * 1.36);
-        const maxOrigLines = pairCount <= 2 || pairH >= 90 * scale ? 2 : 1;
-
+        const diffX = origTagX + origTagW + 7 * scale;
         this.drawCutHighlightSentence(
           ctx,
           q.sourceSentence || '（老板派活长句）',
@@ -8533,8 +8639,21 @@ export class CanvasRenderer {
           true
         );
 
-        // Counter-Sentence Row with Scissors Icon
-        const counterY = py + pairH - (pairCount === 1 ? 30 : 18) * scale;
+        // Subtle dashed comic cut-line directly below Original Quote
+        const origBottom = origStartY + (origLineCount - 1) * diffLineH + diffFontPx * 0.6;
+        const sepY = origBottom + sepAfterOrig;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(146, 64, 14, 0.28)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4 * scale, 3 * scale]);
+        ctx.beginPath();
+        ctx.moveTo(origTagX, sepY);
+        ctx.lineTo(cx + padX + innerW - 9 * scale, sepY);
+        ctx.stroke();
+        ctx.restore();
+
+        // Counter-Sentence Row tightly paired below divider
+        const counterY = sepY + cntAfterSep;
         const cntTagW = 28 * scale;
         const cntTagH = 15 * scale;
         this.roundRectPath(ctx, origTagX, counterY - cntTagH * 0.5, cntTagW, cntTagH, 3.5 * scale);
@@ -8545,22 +8664,22 @@ export class CanvasRenderer {
         ctx.stroke();
         ctx.fillStyle = '#FEF9C3';
         ctx.textAlign = 'center';
-        ctx.font = `900 ${this.fs(7.4, scale, 6.4)}px ${FONT_STACK}`;
+        ctx.font = `900 ${this.fs(7.6, scale, 6.6)}px ${FONT_STACK}`;
         ctx.fillText('反杀', origTagX + cntTagW * 0.5, counterY + 0.3);
 
         this.drawVectorIcon(
           ctx,
           'scissors',
-          origTagX + cntTagW + 8 * scale,
+          origTagX + cntTagW + 9 * scale,
           counterY,
           4.8 * scale,
           '#9E261B',
           '#DC2626'
         );
 
-        const counterTextX = origTagX + cntTagW + 17 * scale;
-        const counterMaxW = cx + padX + innerW - 8 * scale - counterTextX;
-        const counterFontPx = this.fs(pairCount === 1 ? 15 : pairCount === 2 ? 12.2 : 11.2, scale, 9.6);
+        const counterTextX = origTagX + cntTagW + 18 * scale;
+        const counterMaxW = cx + padX + innerW - 9 * scale - counterTextX;
+        const counterFontPx = this.fs(pairCount === 1 ? 15 : pairCount === 2 ? 12.8 : 12, scale, 10);
         ctx.font = `900 ${counterFontPx}px ${FONT_STACK}`;
         ctx.textAlign = 'left';
         ctx.fillStyle = '#7F1D1D';
@@ -8570,7 +8689,7 @@ export class CanvasRenderer {
     }
 
     // 5. Clean Bottom Watermark Ribbon inside Poster
-    const footY = posterY + posterH - footH - 4 * scale;
+    const footY = posterY + posterH - footH - 10 * scale;
     this.roundRectPath(ctx, cx + padX, footY, innerW, footH, 7 * scale);
     ctx.fillStyle = '#0B111E';
     ctx.fill();
@@ -8579,16 +8698,16 @@ export class CanvasRenderer {
     ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.font = `800 ${this.fs(8.4, scale, 7.2)}px ${FONT_STACK}`;
-    this.drawVectorIcon(ctx, 'burst', cx + padX + 12 * scale, footY + footH * 0.5, 4.6 * scale, '#FDE047', '#FB923C');
+    ctx.font = `800 ${this.fs(8.6, scale, 7.4)}px ${FONT_STACK}`;
+    this.drawVectorIcon(ctx, 'burst', cx + padX + 13 * scale, footY + footH * 0.5, 4.8 * scale, '#FDE047', '#FB923C');
     ctx.fillStyle = '#CBD5E1';
-    ctx.fillText('《字面意思》把老板废话切碎甩回去', cx + padX + 21 * scale, footY + footH * 0.5 + 0.3);
+    ctx.fillText('《字面意思》把老板废话切碎甩回去', cx + padX + 23 * scale, footY + footH * 0.5 + 0.3);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = COLORS.neonCyan;
-    ctx.font = `900 ${this.fs(8.2, scale, 7)}px ${FONT_STACK}`;
+    ctx.font = `900 ${this.fs(8.6, scale, 7.4)}px ${FONT_STACK}`;
     const careerFit = this.wrapText(ctx, sum.careerRankTitle, innerW * 0.36, 1)[0] ?? sum.careerRankTitle;
-    ctx.fillText(careerFit, cx + padX + innerW - 9 * scale, footY + footH * 0.5 + 0.3);
+    ctx.fillText(careerFit, cx + padX + innerW - 10 * scale, footY + footH * 0.5 + 0.3);
 
     // =========================================================================
     // External Action Buttons strictly BELOW the clean Poster bounds

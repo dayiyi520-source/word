@@ -4373,9 +4373,9 @@ export class GameCore {
     const damageGrade: SettlementSummary['damageGrade'] =
       this.totalCounters === 0
         ? 'C'
-        : maxShotDmg >= 120 || (victory && this.shieldsBroken >= 2 && earlyLeaveSec >= 12)
+        : victory && (maxShotDmg >= 120 || (this.shieldsBroken >= 2 && earlyLeaveSec >= 12))
         ? 'SSS'
-        : maxShotDmg >= 85 || (victory && this.shieldsBroken >= 2)
+        : victory && (maxShotDmg >= 85 || this.shieldsBroken >= 2)
         ? 'S'
         : maxShotDmg >= 55 || this.totalCounters >= 3 || this.shieldsBroken >= 1
         ? 'A'
