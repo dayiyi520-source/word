@@ -2922,11 +2922,14 @@ export class CanvasRenderer {
     const rad = 6 * scale;
     const isFrozen = banner.freezeTimer > 0;
     const isGarbled = Boolean(tok.isGarbled);
+    const isFakeGold = Boolean(tok.isFakeGold);
 
     // 3D bottom lip
     this.roundRectPath(ctx, x, y + lip, w, h - lip * 0.35, rad);
     ctx.fillStyle = isGarbled
       ? '#831843'
+      : isFakeGold
+      ? '#92400E'
       : tok.isKeyword
       ? '#B45309'
       : inOverdrive
@@ -2940,6 +2943,8 @@ export class CanvasRenderer {
     this.roundRectPath(ctx, x, y, w, h - lip, rad);
     const faceBase = isGarbled
       ? '#2E1065'
+      : isFakeGold
+      ? '#FCD34D'
       : tok.isKeyword
       ? '#FDE047'
       : inOverdrive
@@ -2949,6 +2954,8 @@ export class CanvasRenderer {
       : COLORS.kraftTileTop;
     const faceShadow = isGarbled
       ? '#1E1B4B'
+      : isFakeGold
+      ? '#D97706'
       : tok.isKeyword
       ? '#EAB308'
       : inOverdrive
@@ -2978,6 +2985,18 @@ export class CanvasRenderer {
       ctx.fillRect(x, y + scanOff, w, 3 * scale);
       ctx.fillStyle = 'rgba(0, 245, 212, 0.28)';
       ctx.fillRect(x + 2 * scale, y + ((scanOff + 10 * scale) % (h - lip)), w * 0.7, 2 * scale);
+    } else if (isFakeGold) {
+      // Counterfeit crack lines across fake pie tile so observant players can spot the trap
+      ctx.strokeStyle = 'rgba(159, 18, 57, 0.65)';
+      ctx.lineWidth = 1.6 * scale;
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.68, y + 1 * scale);
+      ctx.lineTo(x + w * 0.56, y + (h - lip) * 0.26);
+      ctx.lineTo(x + w * 0.72, y + (h - lip) * 0.44);
+      ctx.lineTo(x + w * 0.58, y + (h - lip) * 0.66);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(190, 18, 60, 0.14)';
+      ctx.fillRect(x, y, w, (h - lip) * 0.22);
     } else if (!inOverdrive && !isFrozen) {
       this.drawKraftGrain(ctx, x, y, w, h - lip, Math.round(tok.id * 11 + 3), scale);
     }
@@ -2994,8 +3013,11 @@ export class CanvasRenderer {
     ctx.lineWidth = OUTER_STROKE_W;
     ctx.stroke();
     if (isGarbled || tok.isKeyword || tok.specialFunc === 'blast' || tok.specialFunc === 'freeze' || isBlameHighlight) {
+      const fakePulse = isFakeGold ? 0.5 + 0.5 * Math.sin(core.totalTime * 11 + tok.id) : 0;
       ctx.strokeStyle = isGarbled
         ? COLORS.neonMagenta
+        : isFakeGold
+        ? (fakePulse > 0.45 ? '#E11D48' : '#D97706')
         : tok.isKeyword
         ? '#F59E0B'
         : tok.specialFunc === 'blast'
@@ -3003,7 +3025,7 @@ export class CanvasRenderer {
         : tok.specialFunc === 'freeze'
         ? COLORS.neonCyan
         : '#A855F7';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = isFakeGold ? 1.7 : 1.4;
       ctx.stroke();
     }
 
@@ -3032,7 +3054,7 @@ export class CanvasRenderer {
     const fontScaleRatio = isMentionAll ? 0.62 : 0.54;
     const fontPx = Math.max(11, Math.round(Math.min(w * fontScaleRatio, (h - lip) * (isMentionAll ? 0.54 : 0.46))));
     const glitchJitter = isGarbled ? Math.sin(core.totalTime * 42 + tok.id) * 0.8 * scale : 0;
-    ctx.fillStyle = isGarbled ? '#FDF2F8' : tok.isKeyword ? '#451A03' : '#1E1B18';
+    ctx.fillStyle = isGarbled ? '#FDF2F8' : isFakeGold ? '#7F1D1D' : tok.isKeyword ? '#451A03' : '#1E1B18';
     ctx.font = `900 ${fontPx}px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -3061,8 +3083,14 @@ export class CanvasRenderer {
       this.drawPosMicroTag(ctx, tok.posTag, x + w * 0.5, y + h - lip - 1.5 * scale, w - 3 * scale, scale);
     }
 
-    // Corner sparkle on rare gold token
-    if (tok.isKeyword) {
+    // Corner sparkle on rare gold token (or warning flicker on counterfeit fake pie)
+    if (isFakeGold) {
+      const spAlpha = 0.6 + 0.4 * Math.sin(core.totalTime * 12 + tok.id);
+      ctx.save();
+      ctx.globalAlpha = spAlpha;
+      this.drawVectorIcon(ctx, 'warning', x + w - 6.5 * scale, y + 6.5 * scale, 4.0 * scale, '#E11D48', '#FEF08A');
+      ctx.restore();
+    } else if (tok.isKeyword) {
       const spAlpha = 0.55 + 0.45 * Math.sin(core.totalTime * 7 + tok.id);
       ctx.save();
       ctx.globalAlpha = spAlpha;
@@ -3590,13 +3618,13 @@ export class CanvasRenderer {
     } else if (core.difficulty === 'easy') {
       accent = '#34D399';
       if (topic?.id === 'pie') {
-        ruleText = '轻松·画饼大会 · 金词双倍加分 · 仅正装句(主+动+标)';
+        ruleText = '轻松·画饼大会 · 摘金词+60分+能量 · 恒速正装句';
       } else if (topic?.id === 'rush') {
-        ruleText = '轻松·连环催 · 命中停顿0.8s · 仅正装句(主+动+标)';
+        ruleText = '轻松·连环催 · 命中停顿0.8s · 恒速正装句';
       } else if (topic?.id === 'blame') {
-        ruleText = '轻松·甩锅现场 · 代词高亮+反问爆伤 · 仅正装句';
+        ruleText = '轻松·甩锅现场 · 拆穿代词+50分 · 恒速正装句';
       } else if (topic?.id === 'friday') {
-        ruleText = '轻松·周五五点半 · 下班时钟护航 · 仅正装句';
+        ruleText = '轻松·周五五点半 · 后30s增标点 · 恒速正装句';
       } else {
         ruleText = '轻松模式 · 3格正装句(主+动+标) · 断线不掉连击';
       }
@@ -3604,15 +3632,17 @@ export class CanvasRenderer {
       iconName = 'flame';
       accent = '#F43F5E';
       if (topic?.id === 'pie') {
-        ruleText = '困难·画饼大会 · 4句式+复合 · 锁槽乱码+暗语识破';
+        ruleText = '困难·画饼大会 · 谨防裂纹假饼(切扣忍耐/入句0伤)';
       } else if (topic?.id === 'rush') {
-        ruleText = '困难·连环催 · 极速+撤回雷 · 锁槽乱码+暗语识破';
+        ruleText = '困难·连环催 · 单击停0.4s · 连击深冻1.2s';
       } else if (topic?.id === 'blame') {
-        ruleText = '困难·甩锅现场 · 划代词+50分 · 锁槽乱码+暗语识破';
+        ruleText = '困难·甩锅现场 · 切下代词强制占槽 · 必须甩出';
       } else if (topic?.id === 'friday') {
-        ruleText = '困难·周五五点半 · 时钟+5s · 锁槽乱码+暗语识破';
+        const waitSec = Math.round(core.matchDurationSec * 0.75);
+        const burstSec = Math.max(15, core.matchDurationSec - waitSec);
+        ruleText = `困难·周五五点半 · 前${waitSec}s无标点 · 末${burstSec}s爆发`;
       } else if (topic?.id === 'layoff') {
-        ruleText = '困难·裁员优化 · 锁槽乱码+暗语识破 · 仅1次续命';
+        ruleText = '困难·裁员优化 · 忍耐75% · 锁槽乱码+暗语识破';
       } else {
         ruleText = '困难模式 · 4句式+复合词 · 锁槽+乱码+暗语试探';
       }
@@ -3630,7 +3660,9 @@ export class CanvasRenderer {
         iconName = 'shield';
         accent = '#C084FC';
       } else if (topic?.id === 'friday') {
-        ruleText = '标准·周五五点半 · 命中时钟+5s · 40s后标点翻倍';
+        const clockJump = Math.max(5, Math.round(core.matchDurationSec / 12));
+        const act3Start = Math.round((core.matchDurationSec * 2) / 3);
+        ruleText = `标准·周五五点半 · 时钟+${clockJump}s · ${act3Start}s后标点翻倍`;
         iconName = 'clock';
         accent = '#FB923C';
       } else if (topic?.id === 'layoff') {
@@ -3797,36 +3829,48 @@ export class CanvasRenderer {
     ctx.scale(popScale, popScale);
     ctx.translate(-cx, -cy);
 
+    const isFakeSlot = Boolean(tile.isFakeGold);
     const lip = 3.5 * scale;
     const rad = 8 * scale;
     this.roundRectPath(ctx, drawX, rect.y + lip, rect.w, rect.h - lip * 0.4, rad);
-    ctx.fillStyle = tile.isKeyword ? '#B45309' : COLORS.kraftTileLip;
+    ctx.fillStyle = isFakeSlot ? '#92400E' : tile.isKeyword ? '#B45309' : COLORS.kraftTileLip;
     ctx.fill();
 
     this.roundRectPath(ctx, drawX, rect.y, rect.w, rect.h - lip, rad);
-    ctx.fillStyle = tile.isKeyword ? '#FDE047' : COLORS.kraftTileTop;
+    ctx.fillStyle = isFakeSlot ? '#FCD34D' : tile.isKeyword ? '#FDE047' : COLORS.kraftTileTop;
     ctx.fill();
 
     ctx.save();
     ctx.clip();
-    ctx.fillStyle = tile.isKeyword ? '#EAB308' : COLORS.kraftTileBot;
+    ctx.fillStyle = isFakeSlot ? '#D97706' : tile.isKeyword ? '#EAB308' : COLORS.kraftTileBot;
     ctx.fillRect(drawX, rect.y + (rect.h - lip) * 0.72, rect.w, (rect.h - lip) * 0.28);
     ctx.fillRect(drawX + rect.w - 4 * scale, rect.y, 4 * scale, rect.h - lip);
-    this.drawKraftGrain(ctx, drawX, rect.y, rect.w, rect.h - lip, tile.text.charCodeAt(0) || 19, scale);
+    if (isFakeSlot) {
+      ctx.strokeStyle = 'rgba(159, 18, 57, 0.65)';
+      ctx.lineWidth = 1.6 * scale;
+      ctx.beginPath();
+      ctx.moveTo(drawX + rect.w * 0.68, rect.y + 1 * scale);
+      ctx.lineTo(drawX + rect.w * 0.56, rect.y + (rect.h - lip) * 0.26);
+      ctx.lineTo(drawX + rect.w * 0.72, rect.y + (rect.h - lip) * 0.44);
+      ctx.lineTo(drawX + rect.w * 0.58, rect.y + (rect.h - lip) * 0.66);
+      ctx.stroke();
+    } else {
+      this.drawKraftGrain(ctx, drawX, rect.y, rect.w, rect.h - lip, tile.text.charCodeAt(0) || 19, scale);
+    }
     ctx.restore();
 
     this.roundRectPath(ctx, drawX, rect.y, rect.w, rect.h - lip, rad);
     ctx.strokeStyle = COLORS.inkDark;
     ctx.lineWidth = OUTER_STROKE_W;
     ctx.stroke();
-    if (tile.isKeyword) {
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 1.3;
+    if (isFakeSlot || tile.isKeyword) {
+      ctx.strokeStyle = isFakeSlot ? '#E11D48' : '#F59E0B';
+      ctx.lineWidth = isFakeSlot ? 1.6 : 1.3;
       ctx.stroke();
     }
 
     const fontPx = this.fs(tile.text.length >= 3 ? 11 : tile.text.length === 2 ? 12.5 : 15, scale, 10);
-    ctx.fillStyle = tile.isKeyword ? '#451A03' : '#1E1B18';
+    ctx.fillStyle = isFakeSlot ? '#7F1D1D' : tile.isKeyword ? '#451A03' : '#1E1B18';
     ctx.font = `900 ${fontPx}px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -3834,7 +3878,9 @@ export class CanvasRenderer {
 
     this.drawPosMicroTag(ctx, tile.posTag, cx, rect.y + rect.h - lip - 1.5 * scale, rect.w - 6 * scale, scale);
 
-    if (tile.isKeyword) {
+    if (isFakeSlot) {
+      this.drawVectorIcon(ctx, 'warning', drawX + rect.w - 6.5 * scale, rect.y + 6.5 * scale, 4.0 * scale, '#E11D48', '#FEF08A');
+    } else if (tile.isKeyword) {
       this.drawVectorIcon(ctx, 'sparkle', drawX + rect.w - 6.5 * scale, rect.y + 6.5 * scale, 4.2 * scale, '#FFFFFF', '#FDE047');
     }
 
@@ -6795,9 +6841,9 @@ export class CanvasRenderer {
 
     // 2. Difficulty Segmented Keycaps (Tetris-style escalating speed, density, length & rule openness)
     const diffs: { id: 'easy' | 'normal' | 'hell'; label: string; desc: string; accent: string; locked: boolean }[] = [
-      { id: 'easy', label: '轻松', desc: '3格正装·慢速·2波', accent: '#38BDF8', locked: false },
-      { id: 'normal', label: '标准', desc: '5格3式·提速·2波', accent: '#F59E0B', locked: false },
-      { id: 'hell', label: '困难', desc: '锁槽乱码·暗语·3波', accent: '#F43F5E', locked: false },
+      { id: 'easy', label: '轻松', desc: '60s·3格正装·2波', accent: '#38BDF8', locked: false },
+      { id: 'normal', label: '标准', desc: '120s·5格3式·4波', accent: '#F59E0B', locked: false },
+      { id: 'hell', label: '困难', desc: '180s·锁槽暗语·5波', accent: '#F43F5E', locked: false },
     ];
     const diffGap = 6 * scale;
     const diffBtnW = (prepRect.w - 24 * scale - diffGap * 2) / 3;

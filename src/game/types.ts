@@ -93,6 +93,7 @@ export interface AmmoTile {
   punctBonus: number;
   isSystemFallback?: boolean;
   popAnim: number;
+  isFakeGold?: boolean;
 }
 
 export type Block = AmmoTile;
@@ -380,6 +381,7 @@ export interface BannerToken {
   specialFunc?: BannerTokenFunc;
   isPunct: boolean;
   isKeyword: boolean;
+  isFakeGold?: boolean;
   isGarbled?: boolean;
   removed: boolean;
   picked: boolean;
@@ -440,6 +442,7 @@ export interface SlotTile {
   posTag: WordPosTag;
   isPunct: boolean;
   isKeyword: boolean;
+  isFakeGold?: boolean;
   popAnim: number;
   slideOffsetX?: number;
   sourceSentence?: string;
@@ -465,6 +468,7 @@ export interface FlyingTileAnim {
   text: string;
   posTag: WordPosTag;
   isKeyword: boolean;
+  isFakeGold?: boolean;
   isPunct: boolean;
   fromX: number;
   fromY: number;
