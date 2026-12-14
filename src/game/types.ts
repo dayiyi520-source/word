@@ -11,6 +11,7 @@ export type GameState =
   | 'WAVE_TRANSITION'
   | 'BOSS_PHASE_SHIFT'
   | 'BOSS_BLOWOUT'
+  | 'AHA_REVERSAL'
   | 'HITSTOP_OR_OVERDRIVE'
   | 'PAUSED'
   | 'SETTLEMENT';
@@ -126,6 +127,8 @@ export interface Projectile {
   comboMatch?: DynamicComboMatch;
   isBigPoster?: boolean;
   hitWeakness?: boolean;
+  sourceSentence?: string;
+  counterTokens?: { text: string; posTag: WordPosTag; isKeyword: boolean }[];
 }
 
 export interface Particle {
@@ -554,6 +557,12 @@ export interface RewardedAdResult {
   reason?: string;
 }
 
+export interface MatchStarGoalItem {
+  label: string;
+  met: boolean;
+  progressText: string;
+}
+
 export interface SettlementSummary {
   victory: boolean;
   outcome: MatchOutcome;
@@ -587,6 +596,18 @@ export interface SettlementSummary {
   bossVisualId?: BossVisualId;
   bossName?: string;
   bossQuote?: string;
+  matchStars: number;
+  starGoals: MatchStarGoalItem[];
+  nearMissHook: string;
+  nearMissUrgent: boolean;
+  easyStars?: number;
+  easyStarDetails?: {
+    shieldsBroken: number;
+    targetShields: number;
+    grudgeCount: number;
+    zeroGrudge: boolean;
+    allShieldsBroken: boolean;
+  };
 }
 
 export interface LayoutMetrics {

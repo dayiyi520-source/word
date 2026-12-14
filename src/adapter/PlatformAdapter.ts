@@ -44,6 +44,7 @@ export class PlatformAdapter implements IPlatformAdapter {
   private wheelListeners: WheelHandler[] = [];
 
   private activePointerId: number | null = null;
+  private activePointerDownAt = 0;
   private shareTitle = '《字面意思》把老板的话原封不动甩回去！';
   private cleanupFns: (() => void)[] = [];
 
@@ -317,10 +318,12 @@ export class PlatformAdapter implements IPlatformAdapter {
 
   private toCanvasPoint(clientX: number, clientY: number, id: number): TouchPoint {
     const rect = this.canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? this.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? this.height / rect.height : 1;
     return {
       id,
-      x: clientX - rect.left,
-      y: clientY - rect.top,
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
       timestamp: this.now(),
     };
   }
@@ -336,8 +339,13 @@ export class PlatformAdapter implements IPlatformAdapter {
 
     const onPointerDown = (e: PointerEvent) => {
       this.audio.unlock();
-      if (this.activePointerId !== null && this.activePointerId !== e.pointerId) return;
+      const nowMs = this.now();
+      const stalePointer = this.activePointerId !== null && nowMs - this.activePointerDownAt > 1200;
+      if (this.activePointerId !== null && this.activePointerId !== e.pointerId && !e.isPrimary && !stalePointer) {
+        return;
+      }
       this.activePointerId = e.pointerId;
+      this.activePointerDownAt = nowMs;
       try {
         this.canvas.setPointerCapture(e.pointerId);
       } catch {
@@ -360,6 +368,7 @@ export class PlatformAdapter implements IPlatformAdapter {
     const onPointerUpOrCancel = (e: PointerEvent) => {
       if (this.activePointerId !== null && this.activePointerId !== e.pointerId) return;
       this.activePointerId = null;
+      this.activePointerDownAt = 0;
       try {
         if (this.canvas.hasPointerCapture(e.pointerId)) {
           this.canvas.releasePointerCapture(e.pointerId);
@@ -406,7 +415,21 @@ export class PlatformAdapter implements IPlatformAdapter {
     this.canvas.addEventListener('pointercancel', onPointerUpOrCancel);
     this.canvas.addEventListener('wheel', onWheel, { passive: false });
 
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        const rect = this.canvas.getBoundingClientRect();
+        const nextW = Math.max(1, Math.floor(rect.width));
+        const nextH = Math.max(1, Math.floor(rect.height));
+        if (nextW !== this.width || nextH !== this.height) {
+          onResize();
+        }
+      });
+      resizeObserver.observe(this.canvas);
+    }
+
     this.cleanupFns.push(() => {
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('keydown', onKeyDown);
