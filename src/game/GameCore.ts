@@ -1345,7 +1345,7 @@ export class GameCore {
 
     if (isWideDesktop) {
       stageH = Math.max(520, canvasH - 16);
-      stageW = Math.min(canvasW - 24, Math.max(360, Math.round((stageH * 9) / 16)));
+      stageW = Math.min(430, canvasW - 24, Math.max(360, Math.round((stageH * 9) / 16)));
       stageX = Math.round((canvasW - stageW) * 0.5);
       stageY = Math.round((canvasH - stageH) * 0.5);
     }
