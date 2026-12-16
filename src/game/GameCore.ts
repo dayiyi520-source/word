@@ -1588,30 +1588,24 @@ export class GameCore {
     const showSpeakerTray = this.isSpeakerSideEnabled();
     const playerHudTopPad = Math.round(4 * scale);
     const playerHudH = Math.round(20 * scale);
-    const trayLabelGap = Math.round(4 * scale);
-    const trayLabelH = Math.round(20 * scale);
     const speakerTrayGap = showSpeakerTray ? Math.round(4 * scale) : 0;
     const speakerTrayH = showSpeakerTray ? Math.round(27 * scale) : 0;
     const trayTopGap = Math.round(4 * scale);
     const trayH = Math.round(52 * scale);
     const fireGap = Math.round(6 * scale);
     const fireBtnH = Math.round(42 * scale);
-    const stripGap = Math.round(4 * scale);
-    const stripH = Math.round(20 * scale);
     const stripBotPad = Math.round(4 * scale);
+    // Combo/weakness memo ribbon removed entirely (redundant with boss shield hint);
+    // reclaim its height so the deck tightens and endurance/rebel bars move down.
     const bottomZoneH =
       playerHudTopPad +
       playerHudH +
-      trayLabelGap +
-      trayLabelH +
       speakerTrayGap +
       speakerTrayH +
       trayTopGap +
       trayH +
       fireGap +
       fireBtnH +
-      stripGap +
-      stripH +
       stripBotPad +
       safeBottom;
     const arenaH = stageH - topZoneH - bottomZoneH;
@@ -1685,7 +1679,7 @@ export class GameCore {
       h: playerHudH,
     };
 
-    const speakerTrayY = playerHudY + playerHudH + trayLabelGap + trayLabelH + speakerTrayGap;
+    const speakerTrayY = playerHudY + playerHudH + speakerTrayGap;
     const speakerTileRects: Rect[] = [];
     if (showSpeakerTray) {
       const speakerTilesCount = SPEAKER_SIDE_TILES.length;
@@ -1705,7 +1699,7 @@ export class GameCore {
 
     const sentenceFrameY = showSpeakerTray
       ? speakerTrayY + speakerTrayH + trayTopGap
-      : playerHudY + playerHudH + trayLabelGap + trayLabelH + trayTopGap;
+      : playerHudY + playerHudH + trayTopGap;
     const sentenceFrameRect: Rect = {
       x: stageX + botPadX,
       y: sentenceFrameY,

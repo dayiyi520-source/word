@@ -6,11 +6,7 @@ import {
   SPEAKER_SIDE_TILES,
   checkShieldWeakness,
   classifySpeakerSide,
-  getCompoundResonanceNextHint,
   getShieldWeaknessCondition,
-  getSpeakerSidePreviewHint,
-  getWeaknessApproachShort,
-  getWeaknessProgressHint,
   getWeaknessRiddle,
   mapComboToWeaknessKind,
 } from '../game/LexiconData';
@@ -1315,7 +1311,9 @@ export class CanvasRenderer {
         ? safeTop
         : hasFallbackCapsule
         ? safeTop + Math.round(32 * scale)
-        : Math.max(safeTop, Math.round(14 * scale)));
+        : Math.max(safeTop, Math.round(14 * scale))) +
+      // Extra top breathing gap: push content down so top/bottom safe margins feel balanced.
+      Math.round(12 * scale);
 
     // 1. Top Status Bar (quieted secondary weight so hero title & CTA dominate)
     const muteSize = Math.round(33 * scale);
@@ -1348,8 +1346,12 @@ export class CanvasRenderer {
     // Spacious breathing-room allocation: generous title/subtitle air, roomy Topic card, and clear cushion above CTA
     // Bottom ticker bar removed (was occluded by device bottom); reclaim its height for the card stack.
     const tickerH = 0;
+    // Reserve an explicit bottom safe gap so the CTA / tip / quote-wall stack clears the device home indicator.
+    // Adaptive: on a real device use the reported inset plus a visual margin; otherwise keep a minimum visual gap.
+    const insetBottom = Math.min(44, Math.max(0, insets?.bottom ?? 0));
+    const bottomSafeGap = Math.max(Math.round(20 * scale), insetBottom + Math.round(8 * scale));
     const topEnd = topBarY + muteSize;
-    const bottomStart = stage.y + stage.h - tickerH;
+    const bottomStart = stage.y + stage.h - tickerH - bottomSafeGap;
     const bodyBudget = Math.max(420, bottomStart - topEnd);
     const minNeededForCards = 558 * scale;
     const fit = bodyBudget < minNeededForCards ? Math.max(0.84, bodyBudget / minNeededForCards) : 1;
@@ -4818,113 +4820,10 @@ export class CanvasRenderer {
     this.drawEnduranceHud(ctx, core);
     this.drawRebelEnergyBar(ctx, core);
 
-    // 2. Live Combo & Weakness Feedback Memo Ribbon (quiet when idle, lights up when formed/weakness matched)
+    // 2. Combo/weakness memo ribbon removed entirely (redundant with the boss shield hint).
     const speakerEnabled = core.isSpeakerSideEnabled();
     const speakerRects = speakerEnabled ? core.layout.speakerTileRects : [];
-    const stripY = enduranceRect.y + enduranceRect.h + Math.round(4.5 * scale);
-    const stripBottomAnchor =
-      speakerRects && speakerRects.length > 0 ? speakerRects[0].y : sentenceFrameRect.y;
-    const stripH = Math.max(15, stripBottomAnchor - stripY - Math.round(4.5 * scale));
-    const combo = core.activeComboMatch;
     const filled = core.sentenceSlots.filter((t): t is SlotTile => t !== null);
-    const weakHint = getWeaknessProgressHint(
-      core.bossWeaknessKind,
-      combo,
-      filled,
-      core.bossWeaknessRevealed,
-      speakerEnabled
-    );
-    const resHint =
-      core.syntaxRuleMode === 'hard_all' && core.tutorialStep === 0
-        ? getCompoundResonanceNextHint(core.sentenceSlots, combo)
-        : null;
-
-    const isFormed = Boolean(combo && combo.kind !== 'normal_counter');
-    const isMirrorCombo = combo?.kind === 'mirror_reversal';
-    const isSelfHealCombo = combo?.kind === 'self_abasement';
-    const isActiveRibbon = weakHint.hit || isFormed;
-    const pillBg = weakHint.hit
-      ? '#E6F9EE'
-      : isMirrorCombo
-      ? '#FFF0F2'
-      : isSelfHealCombo
-      ? '#EDF8FF'
-      : isFormed
-      ? '#FEF6DC'
-      : 'rgba(252, 248, 239, 0.78)';
-    const pillBorder = weakHint.hit
-      ? '#10B981'
-      : isMirrorCombo
-      ? '#E11D48'
-      : isSelfHealCombo
-      ? '#0284C7'
-      : isFormed
-      ? '#D97706'
-      : 'rgba(181, 155, 118, 0.42)';
-    const stripeCol = weakHint.hit
-      ? '#059669'
-      : isMirrorCombo
-      ? '#E11D48'
-      : isSelfHealCombo
-      ? '#0284C7'
-      : isFormed
-      ? '#D97706'
-      : '#C2AA86';
-    const pillRect: Rect = {
-      x: sentenceFrameRect.x,
-      y: stripY,
-      w: sentenceFrameRect.w,
-      h: stripH,
-    };
-    this.fillRoundRect(ctx, pillRect.x, pillRect.y, pillRect.w, pillRect.h, 5.5 * scale, pillBg);
-    this.strokeRoundRect(ctx, pillRect.x, pillRect.y, pillRect.w, pillRect.h, 5.5 * scale, pillBorder, isActiveRibbon ? 1.25 : 0.9);
-
-    // Tactile left bookmark stripe inside memo ribbon
-    this.fillRoundRect(
-      ctx,
-      pillRect.x + 1.5 * scale,
-      pillRect.y + 2.5 * scale,
-      3 * scale,
-      Math.max(6, pillRect.h - 5 * scale),
-      1.5 * scale,
-      stripeCol
-    );
-
-    const midY = pillRect.y + pillRect.h * 0.5 + 0.4;
-    ctx.font = `${isActiveRibbon ? '800' : '700'} ${this.fs(10.2, scale, 9.2)}px ${FONT_STACK}`;
-    ctx.textBaseline = 'middle';
-    if (isFormed && combo) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = weakHint.hit
-        ? '#047857'
-        : isMirrorCombo
-        ? '#BE123C'
-        : isSelfHealCombo
-        ? '#0369A1'
-        : '#B45309';
-      const leftLabel = core.activeResonanceLabels.length > 0
-        ? `${combo.title} + ${core.activeResonanceLabels[0]}`
-        : `${combo.title} · ${combo.effectLabel}`;
-      ctx.fillText(this.truncateText(ctx, leftLabel, pillRect.w * 0.63), pillRect.x + 10 * scale, midY);
-
-      ctx.textAlign = 'right';
-      ctx.fillStyle = weakHint.hit ? '#059669' : '#786552';
-      const rightTxt = resHint ?? weakHint.hint;
-      ctx.fillText(this.truncateText(ctx, rightTxt, pillRect.w * 0.32), pillRect.x + pillRect.w - 7 * scale, midY);
-    } else {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#6B533B';
-      const speakerHint = speakerEnabled
-        ? getSpeakerSidePreviewHint(core.sentenceSlots, core.syntaxRuleMode)
-        : null;
-      const guideStr = speakerHint ?? (combo ? combo.effectLabel : '点【老板/我】定矛头 + 句子【动】字 +【？/！】成句');
-      ctx.fillText(this.truncateText(ctx, guideStr, pillRect.w * 0.64), pillRect.x + 10 * scale, midY);
-
-      ctx.textAlign = 'right';
-      const wkPal = this.getWeaknessPalette(core.bossWeaknessKind);
-      ctx.fillStyle = weakHint.hit ? '#059669' : core.bossWeaknessRevealed ? wkPal.ink : '#9E7D54';
-      ctx.fillText(this.truncateText(ctx, weakHint.hint, pillRect.w * 0.31), pillRect.x + pillRect.w - 7 * scale, midY);
-    }
 
     // 2.5 Permanent Retort Spearhead Ammo Tray (我 / 老板 / ？ / ！) — keycap lip tucked cleanly inside sr.h!
     if (speakerEnabled && speakerRects && speakerRects.length > 0) {
@@ -5248,9 +5147,6 @@ export class CanvasRenderer {
 
     // 4. Hero Fire Button (3-tier contrast: Quiet Disabled -> Warm Unformed -> High-Impact Formed CTA)
     this.drawFireButton(ctx, core);
-
-    // 5. Bottom Rule Strip
-    this.drawBottomRuleStrip(ctx, core);
   }
 
   private drawEnduranceHud(ctx: CanvasRenderingContext2D, core: GameCore): void {
@@ -5643,33 +5539,6 @@ export class CanvasRenderer {
     }
 
     this.pushButton(core, 'btn_fire', r, () => core.fireSentence());
-  }
-
-  private drawBottomRuleStrip(ctx: CanvasRenderingContext2D, core: GameCore): void {
-    const { fireBtnRect, bottomZoneRect, scale } = core.layout;
-    const stripY = fireBtnRect.y + fireBtnRect.h + Math.round(4 * scale);
-    const stripH = Math.max(15, bottomZoneRect.y + bottomZoneRect.h - stripY - Math.round(4 * scale));
-    const r: Rect = {
-      x: fireBtnRect.x,
-      y: stripY,
-      w: fireBtnRect.w,
-      h: Math.min(Math.round(20 * scale), stripH),
-    };
-
-    const topic = core.lobbyMode === 'practice' || core.isTutorialMatch ? null : core.workplaceTopics[core.currentTopicIndex];
-    const ruleText = core.isTutorialMatch
-      ? '矛头(老板反杀/我苟住) + 句子【动】字 + 语气(？/！) · 点已装字退回'
-      : topic
-      ? `话题【${topic.title}】 · 老板=反杀 / 我=苟住 · 点已装字退回`
-      : core.difficulty === 'easy'
-      ? '轻松3槽：老板=硬刚反杀 / 我=太极苟住 · ？打断 / ！破盾'
-      : '老板=硬刚反杀 / 我=太极苟住 · ？打断 / ！破盾';
-
-    ctx.font = `600 ${this.fs(10.2, scale, 9.5)}px ${FONT_STACK}`;
-    ctx.fillStyle = '#857058';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(this.truncateText(ctx, ruleText, r.w), r.x + r.w * 0.5, r.y + r.h * 0.5);
   }
 
   // =========================================================================
