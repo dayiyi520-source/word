@@ -1346,7 +1346,8 @@ export class CanvasRenderer {
     this.drawLobbyMuteButton(ctx, core, muteRect, scale);
 
     // Spacious breathing-room allocation: generous title/subtitle air, roomy Topic card, and clear cushion above CTA
-    const tickerH = Math.round(31 * scale);
+    // Bottom ticker bar removed (was occluded by device bottom); reclaim its height for the card stack.
+    const tickerH = 0;
     const topEnd = topBarY + muteSize;
     const bottomStart = stage.y + stage.h - tickerH;
     const bodyBudget = Math.max(420, bottomStart - topEnd);
@@ -1465,86 +1466,6 @@ export class CanvasRenderer {
     const wallY = hintPillY + hintPillH + g5;
     const wallRect: Rect = { x: ctaX, y: wallY, w: ctaW, h: wallH };
     this.drawLobbyQuoteWallBar(ctx, core, wallRect, scale);
-
-    // 7. Quieted Bottom Ticker Bar (.ticker-bar) + Procedural CADPA 12+ Age-Rating Badge
-    const tickerY = stage.y + stage.h - tickerH;
-    ctx.fillStyle = '#F7F3EA';
-    ctx.fillRect(stage.x, tickerY, stage.w, tickerH);
-    ctx.strokeStyle = '#E3D7C3';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(stage.x, tickerY);
-    ctx.lineTo(stage.x + stage.w, tickerY);
-    ctx.stroke();
-
-    const tagW = Math.round(50 * scale);
-    const tagH = Math.round(18 * scale);
-    const tagX = stage.x + pad;
-    const tagY = tickerY + (tickerH - tagH) * 0.5;
-    this.fillRoundRect(ctx, tagX, tagY, tagW, tagH, 4 * scale, '#EFE1C6');
-    this.strokeRoundRect(ctx, tagX, tagY, tagW, tagH, 4 * scale, '#C8B18E', 1);
-    ctx.font = `800 ${this.fs(10, scale, 9.5)}px ${FONT_STACK}`;
-    ctx.fillStyle = '#6A5238';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('工位速报', tagX + tagW * 0.5, tickerY + tickerH * 0.5 + 0.5);
-
-    // CADPA 12+ Compliance Badge (pure Canvas, zero DOM, clickable for full notice)
-    const ageBadgeW = Math.round(54 * scale);
-    const ageBadgeH = Math.round(19 * scale);
-    const ageBadgeX = stage.x + stage.w - pad - ageBadgeW;
-    const ageBadgeY = tickerY + (tickerH - ageBadgeH) * 0.5;
-    const ageBadgeRect: Rect = { x: ageBadgeX, y: ageBadgeY, w: ageBadgeW, h: ageBadgeH };
-    const agePressed = this.isPressed(core, 'lobby_age_rating');
-    const ageLeftW = Math.round(24 * scale);
-    const ageRad = Math.round(4 * scale);
-
-    ctx.save();
-    if (agePressed) ctx.translate(0, 1);
-    this.fillRoundRect(ctx, ageBadgeX, ageBadgeY, ageBadgeW, ageBadgeH, ageRad, '#FFFFFF');
-    // Left blue cap for CADPA 12+
-    ctx.save();
-    this.roundRectPath(ctx, ageBadgeX, ageBadgeY, ageBadgeW, ageBadgeH, ageRad);
-    ctx.clip();
-    ctx.fillStyle = '#0284C7';
-    ctx.fillRect(ageBadgeX, ageBadgeY, ageLeftW, ageBadgeH);
-    ctx.restore();
-    this.strokeRoundRect(ctx, ageBadgeX, ageBadgeY, ageBadgeW, ageBadgeH, ageRad, '#0284C7', 1.1);
-
-    ctx.font = `900 ${this.fs(9.5, scale, 9)}px ${FONT_STACK}`;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('12+', ageBadgeX + ageLeftW * 0.5, ageBadgeY + ageBadgeH * 0.5 + 0.5);
-
-    ctx.font = `700 ${this.fs(8.8, scale, 8.5)}px ${FONT_STACK}`;
-    ctx.fillStyle = '#0369A1';
-    ctx.fillText('适龄', ageBadgeX + ageLeftW + (ageBadgeW - ageLeftW) * 0.5, ageBadgeY + ageBadgeH * 0.5 + 0.5);
-    ctx.restore();
-
-    this.pushButton(core, 'lobby_age_rating', ageBadgeRect, () => {
-      core.showToast(
-        '适龄提示：本游戏适合年满12周岁及以上用户，纯文字休闲拆词对抗，请合理安排时间',
-        '#0369A1',
-        3.4,
-        'shield'
-      );
-    });
-
-    const topicTitle =
-      core.lobbyMode === 'practice'
-        ? '专项练习·独立关卡'
-        : (core.workplaceTopics[core.currentTopicIndex]?.title ?? '今日话题');
-    const tickerMsg = `【${topicTitle}】 · 最高 ${core.meta.bestScore.toLocaleString()}分 · 划切破盾`;
-    const tickerAvailW = Math.max(60, ageBadgeX - (tagX + tagW + 14 * scale));
-    ctx.font = `600 ${this.fs(11, scale, 10)}px ${FONT_STACK}`;
-    ctx.fillStyle = '#826B52';
-    ctx.textAlign = 'left';
-    ctx.fillText(
-      this.truncateText(ctx, tickerMsg, tickerAvailW),
-      tagX + tagW + 8 * scale,
-      tickerY + tickerH * 0.5 + 0.5
-    );
   }
 
   private drawLobbyMuteButton(ctx: CanvasRenderingContext2D, core: GameCore, rect: Rect, scale: number): void {
