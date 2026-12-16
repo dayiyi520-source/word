@@ -7,6 +7,7 @@ export type GameState =
   | 'COUNTDOWN'
   | 'PLAYING'
   | 'SHIELD_BREAK'
+  | 'PERK_DRAFT'
   | 'SLACKER_EVENT'
   | 'WAVE_TRANSITION'
   | 'BOSS_PHASE_SHIFT'
@@ -15,6 +16,51 @@ export type GameState =
   | 'HITSTOP_OR_OVERDRIVE'
   | 'PAUSED'
   | 'SETTLEMENT';
+
+export type RunPerkId =
+  | 'boss_overkill'
+  | 'taichi_zen'
+  | 'fast_gild'
+  | 'hotword_crit'
+  | 'tone_master'
+  | 'rebel_surge'
+  | 'thick_skin'
+  | 'weakness_snipe';
+
+export interface RunPerkSpec {
+  id: RunPerkId;
+  title: string;
+  archetype: string;
+  desc: string;
+  shortTag: string;
+  icon: VectorIconKind;
+  paperBg: string;
+  accentColor: string;
+  inkColor: string;
+}
+
+export type QuoteWallTab = 'damage' | 'bosses' | 'hotwords' | 'rivals';
+
+export interface BossArchiveEntry {
+  breaks: number;
+  bestQuote?: string;
+  bestDamage?: number;
+  firstBrokenAt?: number;
+}
+
+export interface HotwordCollectionEntry {
+  count: number;
+  bestQuote?: string;
+  bestDamage?: number;
+  unlockedAt?: number;
+}
+
+export interface HotwordCodexSpec {
+  word: string;
+  category: '反卷' | '搞钱' | '黑话' | '反画饼';
+  flavor: string;
+  accentColor: string;
+}
 
 export interface WorkstationEvent {
   id: string;
@@ -358,6 +404,8 @@ export interface DynamicComboMatch {
   slowArenaSec: number;
   healEndurance: number;
   shakePower: number;
+  speakerSide?: SpeakerSide;
+  rebelEnergyBonus?: number;
 }
 
 export type ShieldWeaknessKind = 'retort' | 'blame' | 'madness' | 'slacker';
@@ -403,6 +451,8 @@ export interface BannerToken {
   shakeTimer: number;
   cutAnim?: number;
   popImpulse?: number;
+  gildedAnim?: number;
+  isCompound?: boolean;
   sourceSentence?: string;
   speakerSide?: SpeakerSide;
 }
@@ -434,6 +484,9 @@ export interface SentenceBanner {
   slowTimer: number;
   spawnAnim?: number;
   swayPhase?: number;
+  gildThreshold?: number;
+  gildProgress?: number;
+  gildedBySlice?: boolean;
 }
 
 export interface LongSentenceSpec {
@@ -453,6 +506,7 @@ export interface SlotTile {
   isPunct: boolean;
   isKeyword: boolean;
   isFakeGold?: boolean;
+  isCompound?: boolean;
   popAnim: number;
   slideOffsetX?: number;
   sourceSentence?: string;
@@ -473,6 +527,7 @@ export interface SplitScrap {
   maxAge: number;
   color: string;
   kind?: 'paper' | 'wood' | 'ice';
+  half?: 'left' | 'right';
 }
 
 export interface FlyingTileAnim {
@@ -481,6 +536,7 @@ export interface FlyingTileAnim {
   isKeyword: boolean;
   isFakeGold?: boolean;
   isPunct: boolean;
+  isCompound?: boolean;
   fromX: number;
   fromY: number;
   hoverX?: number;
@@ -538,6 +594,7 @@ export interface FiredQuoteRecord {
   bossName?: string;
   dailyStreak?: number;
   isDemo?: boolean;
+  speakerSide?: SpeakerSide;
 }
 
 export interface RivalReportRecord {
@@ -569,6 +626,14 @@ export interface MatchStarGoalItem {
   label: string;
   met: boolean;
   progressText: string;
+}
+
+export interface SpearheadPersonaSummary {
+  bossCount: number;
+  selfCount: number;
+  title: string;
+  tagline: string;
+  dominant: 'boss' | 'self' | 'balanced';
 }
 
 export interface SettlementSummary {
@@ -615,6 +680,16 @@ export interface SettlementSummary {
     grudgeCount: number;
     zeroGrudge: boolean;
     allShieldsBroken: boolean;
+  };
+  spearheadPersona?: SpearheadPersonaSummary;
+  runPerks?: { id: RunPerkId; title: string; archetype: string; accentColor: string }[];
+  buildTitle?: string;
+  newBossUnlocks?: string[];
+  newHotwordUnlocks?: string[];
+  nextTierChallenge?: {
+    label: string;
+    actionKind: 'next_diff' | 'switch_topic';
+    targetDiff?: 'easy' | 'normal' | 'hell';
   };
 }
 

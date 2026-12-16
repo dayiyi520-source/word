@@ -1,9 +1,14 @@
 import { GameCore } from '../game/GameCore';
 import {
+  BOSS_ARCHIVE_PROFILES,
+  BOSS_WAVES,
+  HOTWORD_CODEX_SPECS,
   SPEAKER_SIDE_TILES,
   checkShieldWeakness,
+  classifySpeakerSide,
   getCompoundResonanceNextHint,
   getShieldWeaknessCondition,
+  getSpeakerSidePreviewHint,
   getWeaknessApproachShort,
   getWeaknessProgressHint,
   getWeaknessRiddle,
@@ -15,6 +20,7 @@ import {
   BossMood,
   BossVisualId,
   FiredQuoteRecord,
+  QuoteWallTab,
   Rect,
   SentenceBanner,
   SlotTile,
@@ -1074,6 +1080,8 @@ export class CanvasRenderer {
         this.drawCountdownOverlay(ctx, core);
       } else if (core.state === 'SHIELD_BREAK') {
         this.drawShieldBreakBanner(ctx, core);
+      } else if (core.state === 'PERK_DRAFT') {
+        this.drawPerkDraftOverlay(ctx, core);
       } else if (core.state === 'AHA_REVERSAL') {
         this.drawAhaReversalScene(ctx, core);
       } else if (core.state === 'BOSS_BLOWOUT') {
@@ -1299,8 +1307,15 @@ export class CanvasRenderer {
     const pad = Math.round(18 * scale);
     const cardW = stage.w - pad * 2;
     const insets = core.bridge.getSafeAreaInsets?.();
-    const hasWeChatCapsule = !isWideDesktop && Boolean(insets && insets.top > 0);
-    const topBarY = stage.y + (hasWeChatCapsule ? safeTop + Math.round(32 * scale) : Math.max(safeTop, Math.round(14 * scale)));
+    const hasPreciseCapsule = !isWideDesktop && Boolean(insets?.capsuleBottom && insets.capsuleBottom > 0);
+    const hasFallbackCapsule = !isWideDesktop && !hasPreciseCapsule && Boolean(insets && insets.top > 0);
+    const topBarY =
+      stage.y +
+      (hasPreciseCapsule
+        ? safeTop
+        : hasFallbackCapsule
+        ? safeTop + Math.round(32 * scale)
+        : Math.max(safeTop, Math.round(14 * scale)));
 
     // 1. Top Status Bar (quieted secondary weight so hero title & CTA dominate)
     const muteSize = Math.round(33 * scale);
@@ -1451,7 +1466,7 @@ export class CanvasRenderer {
     const wallRect: Rect = { x: ctaX, y: wallY, w: ctaW, h: wallH };
     this.drawLobbyQuoteWallBar(ctx, core, wallRect, scale);
 
-    // 7. Quieted Bottom Ticker Bar (.ticker-bar)
+    // 7. Quieted Bottom Ticker Bar (.ticker-bar) + Procedural CADPA 12+ Age-Rating Badge
     const tickerY = stage.y + stage.h - tickerH;
     ctx.fillStyle = '#F7F3EA';
     ctx.fillRect(stage.x, tickerY, stage.w, tickerH);
@@ -1474,16 +1489,59 @@ export class CanvasRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText('工位速报', tagX + tagW * 0.5, tickerY + tickerH * 0.5 + 0.5);
 
+    // CADPA 12+ Compliance Badge (pure Canvas, zero DOM, clickable for full notice)
+    const ageBadgeW = Math.round(54 * scale);
+    const ageBadgeH = Math.round(19 * scale);
+    const ageBadgeX = stage.x + stage.w - pad - ageBadgeW;
+    const ageBadgeY = tickerY + (tickerH - ageBadgeH) * 0.5;
+    const ageBadgeRect: Rect = { x: ageBadgeX, y: ageBadgeY, w: ageBadgeW, h: ageBadgeH };
+    const agePressed = this.isPressed(core, 'lobby_age_rating');
+    const ageLeftW = Math.round(24 * scale);
+    const ageRad = Math.round(4 * scale);
+
+    ctx.save();
+    if (agePressed) ctx.translate(0, 1);
+    this.fillRoundRect(ctx, ageBadgeX, ageBadgeY, ageBadgeW, ageBadgeH, ageRad, '#FFFFFF');
+    // Left blue cap for CADPA 12+
+    ctx.save();
+    this.roundRectPath(ctx, ageBadgeX, ageBadgeY, ageBadgeW, ageBadgeH, ageRad);
+    ctx.clip();
+    ctx.fillStyle = '#0284C7';
+    ctx.fillRect(ageBadgeX, ageBadgeY, ageLeftW, ageBadgeH);
+    ctx.restore();
+    this.strokeRoundRect(ctx, ageBadgeX, ageBadgeY, ageBadgeW, ageBadgeH, ageRad, '#0284C7', 1.1);
+
+    ctx.font = `900 ${this.fs(9.5, scale, 9)}px ${FONT_STACK}`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('12+', ageBadgeX + ageLeftW * 0.5, ageBadgeY + ageBadgeH * 0.5 + 0.5);
+
+    ctx.font = `700 ${this.fs(8.8, scale, 8.5)}px ${FONT_STACK}`;
+    ctx.fillStyle = '#0369A1';
+    ctx.fillText('适龄', ageBadgeX + ageLeftW + (ageBadgeW - ageLeftW) * 0.5, ageBadgeY + ageBadgeH * 0.5 + 0.5);
+    ctx.restore();
+
+    this.pushButton(core, 'lobby_age_rating', ageBadgeRect, () => {
+      core.showToast(
+        '适龄提示：本游戏适合年满12周岁及以上用户，纯文字休闲拆词对抗，请合理安排时间',
+        '#0369A1',
+        3.4,
+        'shield'
+      );
+    });
+
     const topicTitle =
       core.lobbyMode === 'practice'
         ? '专项练习·独立关卡'
         : (core.workplaceTopics[core.currentTopicIndex]?.title ?? '今日话题');
     const tickerMsg = `【${topicTitle}】 · 最高 ${core.meta.bestScore.toLocaleString()}分 · 划切破盾`;
+    const tickerAvailW = Math.max(60, ageBadgeX - (tagX + tagW + 14 * scale));
     ctx.font = `600 ${this.fs(11, scale, 10)}px ${FONT_STACK}`;
     ctx.fillStyle = '#826B52';
     ctx.textAlign = 'left';
     ctx.fillText(
-      this.truncateText(ctx, tickerMsg, stage.w - pad * 2 - tagW - 14 * scale),
+      this.truncateText(ctx, tickerMsg, tickerAvailW),
       tagX + tagW + 8 * scale,
       tickerY + tickerH * 0.5 + 0.5
     );
@@ -2469,24 +2527,39 @@ export class CanvasRenderer {
     this.strokeRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, '#A58B65', 1.5);
 
     const cy = rect.y + yOff + rect.h * 0.5;
-    this.drawVectorIcon(ctx, 'sparkle', rect.x + 18 * scale, cy, 12 * scale, '#E5A93B');
-    ctx.font = `800 ${this.fs(13.5, scale, 11.5)}px ${FONT_STACK}`;
+    this.drawVectorIcon(ctx, 'sparkle', rect.x + 17 * scale, cy, 12 * scale, '#E5A93B');
+    ctx.font = `900 ${this.fs(13, scale, 11.2)}px ${FONT_STACK}`;
     ctx.fillStyle = '#4A3520';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('工位语录墙', rect.x + 32 * scale, cy + 0.5);
+    const titleStr = '职场爆梗手账';
+    ctx.fillText(titleStr, rect.x + 31 * scale, cy + 0.5);
+    const titleW = ctx.measureText(titleStr).width;
 
+    const bossProg = core.getBossArchiveProgress();
+    const hwProg = core.getHotwordCodexProgress();
     const savedCount = core.meta.quoteWall?.length ?? 0;
-    const badgeText = savedCount > 0 ? `${savedCount}条` : '范例3条';
-    ctx.font = `800 ${this.fs(11, scale, 10)}px ${FONT_STACK}`;
-    const badgeW = Math.max(Math.round(42 * scale), ctx.measureText(badgeText).width + 16 * scale);
+    const badgeText = savedCount > 0 ? `${savedCount}金句` : '范例3条';
+    ctx.font = `800 ${this.fs(10.5, scale, 9.5)}px ${FONT_STACK}`;
+    const badgeW = Math.max(Math.round(44 * scale), ctx.measureText(badgeText).width + 14 * scale);
     const badgeH = Math.round(20 * scale);
-    const badgeX = rect.x + rect.w - badgeW - 11 * scale;
+    const badgeX = rect.x + rect.w - badgeW - 10 * scale;
     const badgeY = cy - badgeH * 0.5;
     this.fillRoundRect(ctx, badgeX, badgeY, badgeW, badgeH, 6.5 * scale, '#EE9E2E');
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'center';
     ctx.fillText(badgeText, badgeX + badgeW * 0.5, cy + 0.5);
+
+    // Compact live Boss + Hotword collection progress text in the middle
+    const progLeft = rect.x + 31 * scale + titleW + 8 * scale;
+    const progMaxW = badgeX - progLeft - 8 * scale;
+    if (progMaxW > 40 * scale) {
+      ctx.font = `700 ${this.fs(10.2, scale, 9.2)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#856946';
+      ctx.textAlign = 'left';
+      const progStr = `老板${bossProg.unlocked}/${bossProg.total} · 热词${hwProg.unlocked}/${hwProg.total}`;
+      ctx.fillText(this.truncateText(ctx, progStr, progMaxW), progLeft, cy + 0.5);
+    }
 
     this.pushButton(core, 'lobby_quote_wall', rect, () => core.toggleQuoteWall());
   }
@@ -2494,49 +2567,89 @@ export class CanvasRenderer {
   // =========================================================================
   // BATTLE TOP ZONE: Daytime Office + Boss + Cyan Shield + Speech Note
   // =========================================================================
+  private getWeaknessPalette(kind: GameCore['bossWeaknessKind']): {
+    bg: string;
+    border: string;
+    ink: string;
+    accent: string;
+    icon: VectorIconKind;
+  } {
+    switch (kind) {
+      case 'blame':
+        return { bg: '#FFF1F2', border: '#FB7185', ink: '#BE123C', accent: '#E11D48', icon: 'shield' };
+      case 'retort':
+        return { bg: '#F5F3FF', border: '#A78BFA', ink: '#6D28D9', accent: '#7C3AED', icon: 'bolt' };
+      case 'madness':
+        return { bg: '#FFFBEB', border: '#F59E0B', ink: '#B45309', accent: '#D97706', icon: 'burst' };
+      case 'slacker':
+        return { bg: '#F0F9FF', border: '#38BDF8', ink: '#0369A1', accent: '#0284C7', icon: 'coffee' };
+    }
+  }
+
   private drawTopZone(ctx: CanvasRenderingContext2D, core: GameCore): void {
-    const { topZoneRect, timerStripRect, scale, stage } = core.layout;
+    const { topZoneRect, timerStripRect, bossShieldBarRect, scale, stage } = core.layout;
     const deskApronH = Math.round(16 * scale);
     const deskTopY = topZoneRect.y + topZoneRect.h - deskApronH;
+    const hudBandBotY = bossShieldBarRect.y + bossShieldBarRect.h + Math.round(5 * scale);
 
-    // 1. Daytime Office Wall
+    // 1. Warm Daytime Office Wall (strictly clipped below HUD shelf and above Desk Apron — zero edge bleed)
     ctx.fillStyle = COLORS.officeWall;
     ctx.fillRect(topZoneRect.x, topZoneRect.y, topZoneRect.w, topZoneRect.h);
 
-    ctx.fillStyle = COLORS.officeWallShadow;
-    for (let sx = topZoneRect.x; sx < topZoneRect.x + topZoneRect.w; sx += Math.round(30 * scale)) {
-      ctx.fillRect(sx, topZoneRect.y, 1.5, deskTopY - topZoneRect.y);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(topZoneRect.x, hudBandBotY, topZoneRect.w, Math.max(1, deskTopY - hudBandBotY));
+    ctx.clip();
+
+    // Subtle vertical wallpaper stripes + warm daylight gradient
+    const wallGrad = ctx.createLinearGradient(0, hudBandBotY, 0, deskTopY);
+    wallGrad.addColorStop(0, '#F5EFE3');
+    wallGrad.addColorStop(1, '#ECE2CE');
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(topZoneRect.x, hudBandBotY, topZoneRect.w, Math.max(1, deskTopY - hudBandBotY));
+
+    ctx.fillStyle = 'rgba(168, 144, 108, 0.14)';
+    for (let sx = topZoneRect.x + Math.round(16 * scale); sx < topZoneRect.x + topZoneRect.w; sx += Math.round(28 * scale)) {
+      ctx.fillRect(sx, hudBandBotY, 1.2, Math.max(1, deskTopY - hudBandBotY));
     }
 
-    // Top Utility Header Band (warm tactile shelf above Boss office scene)
-    const headerBandH = timerStripRect.y + timerStripRect.h + Math.round(5 * scale) - topZoneRect.y;
-    ctx.fillStyle = '#F7F1E4';
-    ctx.fillRect(topZoneRect.x, topZoneRect.y, topZoneRect.w, headerBandH);
-    ctx.fillStyle = 'rgba(140, 109, 70, 0.14)';
-    ctx.fillRect(topZoneRect.x, topZoneRect.y + headerBandH - 1, topZoneRect.w, 1);
-
-    // Sky-Blue Window on Left Behind Boss
+    // Soft Sky-Blue Window framed cleanly behind Boss (never clips behind Shield Bar)
     const winX = topZoneRect.x + Math.round(14 * scale);
-    const winY = topZoneRect.y + headerBandH + Math.round(4 * scale);
+    const winY = hudBandBotY + Math.round(4 * scale);
     const winW = Math.round(topZoneRect.w * 0.25);
-    const winH = Math.max(20, deskTopY - winY - Math.round(8 * scale));
-    this.fillRoundRect(ctx, winX, winY, winW, winH, 5 * scale, '#BAE6FD');
-    this.strokeRoundRect(ctx, winX, winY, winW, winH, 5 * scale, '#94A3B8', 1.4);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.lineWidth = 1.2;
-    for (let by = winY + 7 * scale; by < winY + winH - 3; by += Math.round(7 * scale)) {
+    const winH = Math.max(24, deskTopY - winY - Math.round(6 * scale));
+    const winGrad = ctx.createLinearGradient(0, winY, 0, winY + winH);
+    winGrad.addColorStop(0, '#CBEBFD');
+    winGrad.addColorStop(1, '#E0F4FE');
+    this.fillRoundRect(ctx, winX, winY, winW, winH, 5 * scale, winGrad);
+    this.strokeRoundRect(ctx, winX, winY, winW, winH, 5 * scale, '#B4A48C', 1.25);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+    ctx.lineWidth = 1.1;
+    for (let by = winY + 8 * scale; by < winY + winH - 3; by += Math.round(7.5 * scale)) {
       ctx.beginPath();
-      ctx.moveTo(winX + 2, by);
-      ctx.lineTo(winX + winW - 2, by);
+      ctx.moveTo(winX + 2.5, by);
+      ctx.lineTo(winX + winW - 2.5, by);
       ctx.stroke();
     }
 
-    // Cubicle Divider Accent on Right
-    const partW = Math.round(topZoneRect.w * 0.45);
-    const partX = topZoneRect.x + topZoneRect.w - partW - Math.round(8 * scale);
-    const partY = topZoneRect.y + headerBandH + Math.round(8 * scale);
-    this.fillRoundRect(ctx, partX, partY, partW, Math.max(12, deskTopY - partY), 6 * scale, '#E8D5B5');
-    this.strokeRoundRect(ctx, partX, partY, partW, Math.max(12, deskTopY - partY), 6 * scale, '#C7B8A1', 1.2);
+    // Subdued Cubicle Corkboard Partition behind Speech Bubble (inset softly so corners never clash with bubble)
+    const partW = Math.round(topZoneRect.w * 0.48);
+    const partX = topZoneRect.x + topZoneRect.w - partW - Math.round(10 * scale);
+    const partY = hudBandBotY + Math.round(8 * scale);
+    const partH = Math.max(14, deskTopY - partY + Math.round(4 * scale));
+    this.fillRoundRect(ctx, partX, partY, partW, partH, 7 * scale, '#E7DAC2');
+    this.strokeRoundRect(ctx, partX, partY, partW, partH, 7 * scale, '#CEBDA0', 1.1);
+    ctx.restore();
+
+    // Top Utility Header Shelf covering Row 1 + Row 2 cleanly as one cohesive journal header band
+    const headerBandH = Math.max(0, hudBandBotY - topZoneRect.y);
+    const shelfGrad = ctx.createLinearGradient(0, topZoneRect.y, 0, hudBandBotY);
+    shelfGrad.addColorStop(0, '#F8F2E6');
+    shelfGrad.addColorStop(1, '#F1E8D7');
+    ctx.fillStyle = shelfGrad;
+    ctx.fillRect(topZoneRect.x, topZoneRect.y, topZoneRect.w, headerBandH);
+    ctx.fillStyle = 'rgba(140, 109, 70, 0.22)';
+    ctx.fillRect(topZoneRect.x, hudBandBotY - 1, topZoneRect.w, 1);
 
     // 2. Row 1 Utility Buttons (Both placed top-left so WeChat top-right capsule is 100% clear!)
     const pad = Math.round(10 * scale);
@@ -2559,7 +2672,11 @@ export class CanvasRenderer {
     // 3. Row 2: Boss Shield Bar
     this.drawBossShieldBar(ctx, core);
 
-    // 4. Row 3: Q-version Boss + Speech Note
+    // 4. Row 3: Q-version Boss + Speech Note (clipped cleanly above desk apron so Boss sits behind the desk)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(topZoneRect.x, hudBandBotY - Math.round(4 * scale), topZoneRect.w, deskTopY - hudBandBotY + Math.round(5 * scale));
+    ctx.clip();
     const shakeX = core.deskShakeTimer > 0 ? Math.sin(core.totalTime * 65) * 3.5 * scale : 0;
     const bossRect: Rect = {
       ...core.layout.bossRect,
@@ -2567,14 +2684,22 @@ export class CanvasRenderer {
     };
     this.drawComicBoss(ctx, bossRect, core.bossVisualId, core.bossMood, core.totalTime, scale);
     this.drawShieldBubble(ctx, core);
+    ctx.restore();
 
-    // 5. Warm Golden Oak Desk Apron dividing Top Zone and Arena
-    ctx.fillStyle = COLORS.deskTop;
-    ctx.fillRect(topZoneRect.x, deskTopY, topZoneRect.w, deskApronH - Math.round(5 * scale));
+    // 5. Warm Golden Oak Desk Apron dividing Top Zone and Arena with tactile bevel & comic espresso ink rule
+    const topApronH = deskApronH - Math.round(5 * scale);
+    const oakGrad = ctx.createLinearGradient(0, deskTopY, 0, deskTopY + topApronH);
+    oakGrad.addColorStop(0, '#DFBE8C');
+    oakGrad.addColorStop(1, COLORS.deskTop);
+    ctx.fillStyle = oakGrad;
+    ctx.fillRect(topZoneRect.x, deskTopY, topZoneRect.w, topApronH);
+    // Subtle top specular wood edge
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.42)';
+    ctx.fillRect(topZoneRect.x, deskTopY + 1, topZoneRect.w, 1.5);
     ctx.fillStyle = COLORS.deskFront;
-    ctx.fillRect(topZoneRect.x, deskTopY + deskApronH - Math.round(5 * scale), topZoneRect.w, Math.round(5 * scale));
-    ctx.strokeStyle = COLORS.inkDark;
-    ctx.lineWidth = 2;
+    ctx.fillRect(topZoneRect.x, deskTopY + topApronH, topZoneRect.w, Math.round(5 * scale));
+    ctx.strokeStyle = '#5C4328';
+    ctx.lineWidth = 1.65;
     ctx.beginPath();
     ctx.moveTo(topZoneRect.x, deskTopY);
     ctx.lineTo(topZoneRect.x + topZoneRect.w, deskTopY);
@@ -2676,14 +2801,19 @@ export class CanvasRenderer {
     this.fillRoundRect(ctx, r.x, r.y, r.w, r.h, rad, '#FBF8F1');
     this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, '#B99E78', 1.4);
 
-    // Weakness / Intel chip on right side of shield bar
+    // Weakness / Intel chip on right side of shield bar (color-coded to match POS / Spearhead tokens!)
+    const wkPal = this.getWeaknessPalette(core.bossWeaknessKind);
     const chipText = core.bossWeaknessRevealed
       ? core.bossWeaknessTag
       : core.difficulty === 'hell' && !core.hardAssistUsed && !core.isTutorialMatch
       ? '点破锁'
       : '暗语中';
-    ctx.font = `800 ${this.fs(10.5, scale, 10)}px ${FONT_STACK}`;
-    const chipW = Math.max(Math.round(54 * scale), ctx.measureText(chipText).width + 14 * scale);
+    ctx.font = `900 ${this.fs(10.2, scale, 9.5)}px ${FONT_STACK}`;
+    const hasWkIcon = core.bossWeaknessRevealed;
+    const chipW = Math.max(
+      Math.round((hasWkIcon ? 64 : 54) * scale),
+      ctx.measureText(chipText).width + (hasWkIcon ? 22 : 14) * scale
+    );
     const chipH = r.h - 5 * scale;
     const chipRect: Rect = {
       x: r.x + r.w - chipW - 3.5 * scale,
@@ -2692,15 +2822,30 @@ export class CanvasRenderer {
       h: chipH,
     };
 
-    const chipBg = core.bossWeaknessRevealed ? '#FEF3C7' : '#EFE7D6';
-    const chipBorder = core.bossWeaknessRevealed ? '#D97706' : '#C7B498';
-    const chipColor = core.bossWeaknessRevealed ? '#92400E' : '#5C4328';
+    const chipBg = core.bossWeaknessRevealed ? wkPal.bg : '#EFE7D6';
+    const chipBorder = core.bossWeaknessRevealed ? wkPal.border : '#C7B498';
+    const chipColor = core.bossWeaknessRevealed ? wkPal.ink : '#5C4328';
     this.fillRoundRect(ctx, chipRect.x, chipRect.y, chipRect.w, chipRect.h, 5.5 * scale, chipBg);
-    this.strokeRoundRect(ctx, chipRect.x, chipRect.y, chipRect.w, chipRect.h, 5.5 * scale, chipBorder, 1.2);
-    ctx.fillStyle = chipColor;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(chipText, chipRect.x + chipRect.w * 0.5, chipRect.y + chipRect.h * 0.5 + 0.5);
+    this.strokeRoundRect(ctx, chipRect.x, chipRect.y, chipRect.w, chipRect.h, 5.5 * scale, chipBorder, 1.25);
+    if (hasWkIcon) {
+      this.drawVectorIcon(
+        ctx,
+        wkPal.icon,
+        chipRect.x + 9.5 * scale,
+        chipRect.y + chipRect.h * 0.5,
+        8.5 * scale,
+        wkPal.accent
+      );
+      ctx.fillStyle = chipColor;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(chipText, chipRect.x + 17 * scale, chipRect.y + chipRect.h * 0.5 + 0.5);
+    } else {
+      ctx.fillStyle = chipColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(chipText, chipRect.x + chipRect.w * 0.5, chipRect.y + chipRect.h * 0.5 + 0.5);
+    }
 
     if (!core.bossWeaknessRevealed && core.difficulty === 'hell' && !core.hardAssistUsed && !core.isTutorialMatch) {
       this.pushButton(core, 'btn_hard_intel', chipRect, () => core.promptHardIntelAd());
@@ -3332,37 +3477,70 @@ export class CanvasRenderer {
     const isStutter = core.bossStutterTimer > 0 || core.bossFlusteredTimer > 0;
     const isPressing = core.endurance / Math.max(1, core.maxEndurance) < 0.4 && !isBroken;
     const rad = Math.round(10 * scale);
+    const wkPal = this.getWeaknessPalette(core.bossWeaknessKind);
 
     const fillColor = isBroken
       ? '#EFE8DA'
       : isPressing
-      ? '#FEF2F2'
+      ? '#FEF4F4'
       : isStutter
-      ? '#F0F9FF'
-      : '#FFFDF6';
-    const strokeColor = isBroken ? '#78716C' : isPressing ? '#DC2626' : COLORS.inkDark;
+      ? '#F2FAFE'
+      : '#FFFDF7';
+    const strokeColor = isBroken ? '#8A7E70' : isPressing ? '#D92D3A' : '#5C4328';
 
-    // Bubble drop shadow + crisp card
-    this.fillRoundRect(ctx, r.x + 2, r.y + 3, r.w, r.h, rad, 'rgba(74, 55, 30, 0.16)');
+    // Soft paper drop shadow + crisp comic speech note card
+    ctx.save();
+    ctx.shadowColor = 'rgba(74, 53, 32, 0.14)';
+    ctx.shadowBlur = 7 * scale;
+    ctx.shadowOffsetY = 2.5 * scale;
     this.fillRoundRect(ctx, r.x, r.y, r.w, r.h, rad, fillColor);
-    this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, strokeColor, 1.8);
+    ctx.restore();
+    this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, strokeColor, 1.65);
 
-    // Tail pointing left toward Boss
-    const tailY = r.y + r.h * 0.48;
+    // Faint journal notebook lines inside speech memo
+    ctx.save();
+    this.roundRectPath(ctx, r.x, r.y, r.w, r.h, rad);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(180, 156, 120, 0.14)';
+    ctx.lineWidth = 1;
+    for (let ly = r.y + Math.round(30 * scale); ly < r.y + r.h - 4; ly += Math.round(15 * scale)) {
+      ctx.beginPath();
+      ctx.moveTo(r.x + 8 * scale, ly);
+      ctx.lineTo(r.x + r.w - 8 * scale, ly);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Seamless comic speech tail pointing left toward Boss (erases border seam cleanly)
+    const tailY = r.y + r.h * 0.5;
     ctx.beginPath();
-    ctx.moveTo(r.x + 1, tailY - 6 * scale);
-    ctx.lineTo(r.x - 9 * scale, tailY + 2 * scale);
-    ctx.lineTo(r.x + 1, tailY + 7 * scale);
+    ctx.moveTo(r.x + 2, tailY - 5.5 * scale);
+    ctx.lineTo(r.x - 8.5 * scale, tailY + 1.5 * scale);
+    ctx.lineTo(r.x + 2, tailY + 6.5 * scale);
     ctx.closePath();
     ctx.fillStyle = fillColor;
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(r.x, tailY - 6 * scale);
-    ctx.lineTo(r.x - 9 * scale, tailY + 2 * scale);
-    ctx.lineTo(r.x, tailY + 7 * scale);
+    ctx.moveTo(r.x + 0.5, tailY - 5.5 * scale);
+    ctx.lineTo(r.x - 8.5 * scale, tailY + 1.5 * scale);
+    ctx.lineTo(r.x + 0.5, tailY + 6.5 * scale);
     ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 1.65;
+    ctx.lineJoin = 'round';
     ctx.stroke();
+
+    // Subtle tiny washi tape tab on top-right corner of speech memo
+    if (!isBroken) {
+      ctx.save();
+      ctx.translate(r.x + r.w - 13 * scale, r.y + 1 * scale);
+      ctx.rotate(0.14);
+      ctx.fillStyle = 'rgba(229, 215, 185, 0.85)';
+      ctx.fillRect(-10 * scale, -3 * scale, 20 * scale, 6 * scale);
+      ctx.strokeStyle = 'rgba(154, 126, 86, 0.28)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(-10 * scale, -3 * scale, 20 * scale, 6 * scale);
+      ctx.restore();
+    }
 
     if (isBroken) {
       // Cracked paper lines
@@ -3375,7 +3553,7 @@ export class CanvasRenderer {
       ctx.stroke();
     }
 
-    // Separated Status / Weakness Pill Chip on top row of speech bubble
+    // Weakness / Status Pill Chip color-linked to POS & Spearhead colors
     const tagStr = isBroken
       ? '话术破防！'
       : isStutter
@@ -3384,32 +3562,41 @@ export class CanvasRenderer {
       ? `弱点: ${getShieldWeaknessCondition(core.bossWeaknessKind)}`
       : getWeaknessRiddle(core.bossWeaknessKind);
 
-    const tagBg = isBroken ? '#DCFCE7' : isStutter ? '#E0F2FE' : '#FEF3C7';
-    const tagBorder = isBroken ? '#86EFAC' : isStutter ? '#7DD3FC' : '#FCD34D';
-    const tagInk = isBroken ? '#047857' : isStutter ? '#0369A1' : '#92400E';
+    const tagBg = isBroken ? '#DCFCE7' : isStutter ? '#E0F2FE' : core.bossWeaknessRevealed ? wkPal.bg : '#F6EFE0';
+    const tagBorder = isBroken ? '#86EFAC' : isStutter ? '#7DD3FC' : core.bossWeaknessRevealed ? wkPal.border : '#D5C3A3';
+    const tagInk = isBroken ? '#047857' : isStutter ? '#0369A1' : core.bossWeaknessRevealed ? wkPal.ink : '#7A5D3E';
 
-    ctx.font = `800 ${this.fs(9.8, scale, 9.5)}px ${FONT_STACK}`;
+    ctx.font = `800 ${this.fs(9.6, scale, 9)}px ${FONT_STACK}`;
     const maxTagW = r.w - 16 * scale;
-    const tagTxt = this.truncateText(ctx, tagStr, maxTagW - 12 * scale);
-    const pillW = Math.min(maxTagW, ctx.measureText(tagTxt).width + 12 * scale);
+    const showDot = !isBroken && !isStutter && core.bossWeaknessRevealed;
+    const dotSpace = showDot ? 9 * scale : 0;
+    const tagTxt = this.truncateText(ctx, tagStr, maxTagW - 12 * scale - dotSpace);
+    const pillW = Math.min(maxTagW, ctx.measureText(tagTxt).width + 12 * scale + dotSpace);
     const pillH = Math.round(16 * scale);
     const pillX = r.x + 8 * scale;
     const pillY = r.y + 6 * scale;
     this.fillRoundRect(ctx, pillX, pillY, pillW, pillH, 4.5 * scale, tagBg);
     this.strokeRoundRect(ctx, pillX, pillY, pillW, pillH, 4.5 * scale, tagBorder, 1);
 
+    if (showDot) {
+      ctx.beginPath();
+      ctx.arc(pillX + 7.5 * scale, pillY + pillH * 0.5, 2.4 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = wkPal.accent;
+      ctx.fill();
+    }
+
     ctx.fillStyle = tagInk;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(tagTxt, pillX + 6 * scale, pillY + pillH * 0.5 + 0.5);
+    ctx.fillText(tagTxt, pillX + 6 * scale + dotSpace, pillY + pillH * 0.5 + 0.5);
 
     // Boss Quote neatly separated below status pill
-    ctx.font = `700 ${this.fs(11.8, scale, 11)}px ${FONT_STACK}`;
-    ctx.fillStyle = isBroken ? '#78716C' : COLORS.inkDark;
+    ctx.font = `700 ${this.fs(11.6, scale, 10.8)}px ${FONT_STACK}`;
+    ctx.fillStyle = isBroken ? '#78716C' : '#3B2818';
     ctx.textBaseline = 'top';
     const quoteTop = pillY + pillH + Math.round(5 * scale);
     const lines = this.wrapTextLines(ctx, core.bossQuote, r.w - 18 * scale, 3);
-    const lineStep = Math.round(15 * scale);
+    const lineStep = Math.round(14.5 * scale);
     for (let i = 0; i < lines.length; i++) {
       ctx.fillText(lines[i], r.x + 9 * scale, quoteTop + i * lineStep);
     }
@@ -3462,25 +3649,53 @@ export class CanvasRenderer {
       );
     }
 
-    // Bottom defense danger glow when a banner gets close to bottom
+    // Bottom defense danger glow when a banner gets close to bottom (single unified warning text lives in drawArenaDispatchTrack)
     if (speedTel.dangerRatio > 0) {
-      const warnH = Math.round(28 * scale);
+      const warnH = Math.round(36 * scale);
       const warnGrad = ctx.createLinearGradient(0, r.y + r.h - warnH, 0, r.y + r.h);
       warnGrad.addColorStop(0, 'rgba(220, 38, 38, 0)');
-      warnGrad.addColorStop(1, `rgba(220, 38, 38, ${(0.28 * speedTel.dangerRatio).toFixed(2)})`);
+      warnGrad.addColorStop(1, `rgba(220, 38, 38, ${(0.32 * speedTel.dangerRatio).toFixed(2)})`);
       ctx.fillStyle = warnGrad;
       ctx.fillRect(r.x, r.y + r.h - warnH, r.w, warnH);
-
-      ctx.font = `800 ${this.fs(11, scale, 11)}px ${FONT_STACK}`;
-      ctx.fillStyle = '#DC2626';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText('话术逼近底线！快划切！', r.x + r.w * 0.5, r.y + r.h - 4 * scale);
     }
 
     // Draw all falling work-chat banners
     for (const banner of core.banners) {
       this.drawSentenceBanner(ctx, core, banner);
+    }
+
+    // Compact Active Run-Perks Stamp Ribbon at top of arena when player has drafted perks
+    if (core.activeRunPerks.length > 0 && core.overdriveTimer <= 0 && core.tutorialStep === 0) {
+      const chipH = Math.round(17 * scale);
+      const chipGap = Math.round(5 * scale);
+      ctx.font = `800 ${this.fs(8.8, scale, 8)}px ${FONT_STACK}`;
+      const chips = core.activeRunPerks.map((p) => {
+        const tw = ctx.measureText(p.shortTag).width;
+        return { perk: p, w: Math.round(tw + 21 * scale) };
+      });
+      const totalW =
+        chips.reduce((acc, c) => acc + c.w, 0) + Math.max(0, chips.length - 1) * chipGap;
+      let cxCursor = r.x + Math.max(10 * scale, (r.w - totalW) * 0.5);
+      const cyTop = r.y + Math.round(5 * scale);
+      for (const c of chips) {
+        if (cxCursor + c.w > r.x + r.w - 8 * scale) break;
+        this.fillRoundRect(ctx, cxCursor, cyTop, c.w, chipH, 5 * scale, c.perk.paperBg);
+        this.strokeRoundRect(ctx, cxCursor, cyTop, c.w, chipH, 5 * scale, c.perk.accentColor, 1.15);
+        this.drawVectorIcon(
+          ctx,
+          c.perk.icon,
+          cxCursor + 8.5 * scale,
+          cyTop + chipH * 0.5,
+          9.5 * scale,
+          c.perk.accentColor
+        );
+        ctx.font = `800 ${this.fs(8.6, scale, 7.8)}px ${FONT_STACK}`;
+        ctx.fillStyle = c.perk.inkColor;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(c.perk.shortTag, cxCursor + 15.5 * scale, cyTop + chipH * 0.5 + 0.4);
+        cxCursor += c.w + chipGap;
+      }
     }
 
     // Draw tutorial guide banner if active
@@ -3493,33 +3708,161 @@ export class CanvasRenderer {
 
   private drawArenaDispatchTrack(ctx: CanvasRenderingContext2D, core: GameCore): void {
     const { arenaRect: r, scale } = core.layout;
-    // Quiet journal dot-matrix texture on desk mat
-    const dotStep = Math.round(22 * scale);
+    const inOverdrive = core.overdriveTimer > 0;
+
+    // 1. Subtle Top Cast Shadow from the Oak Desk Apron (grounds Top Zone -> Middle Arena rhythm)
+    const topShadowH = Math.round(12 * scale);
+    const topShGrad = ctx.createLinearGradient(0, r.y, 0, r.y + topShadowH);
+    topShGrad.addColorStop(0, 'rgba(74, 53, 32, 0.14)');
+    topShGrad.addColorStop(1, 'rgba(74, 53, 32, 0)');
+    ctx.fillStyle = topShGrad;
+    ctx.fillRect(r.x, r.y, r.w, topShadowH);
+
+    // 2. Inset Tactile Cutting-Mat Frame (eliminates empty middle-stage void while preserving clean slicing stage)
+    const matPadX = Math.round(10 * scale);
+    const matPadY = Math.round(8 * scale);
+    const matRect: Rect = {
+      x: r.x + matPadX,
+      y: r.y + matPadY,
+      w: Math.max(40, r.w - matPadX * 2),
+      h: Math.max(40, r.h - matPadY * 2),
+    };
+    const matRad = Math.round(12 * scale);
+    this.fillRoundRect(
+      ctx,
+      matRect.x,
+      matRect.y,
+      matRect.w,
+      matRect.h,
+      matRad,
+      inOverdrive ? 'rgba(255, 251, 235, 0.45)' : 'rgba(255, 252, 245, 0.34)'
+    );
+    ctx.save();
+    ctx.setLineDash([4 * scale, 3.5 * scale]);
+    this.strokeRoundRect(
+      ctx,
+      matRect.x,
+      matRect.y,
+      matRect.w,
+      matRect.h,
+      matRad,
+      inOverdrive ? 'rgba(217, 119, 6, 0.30)' : 'rgba(154, 128, 94, 0.24)',
+      1.15
+    );
+    ctx.restore();
+
+    // 3. Quiet Journal Dot-Matrix Texture clipped inside the cutting mat
+    ctx.save();
+    this.roundRectPath(ctx, matRect.x, matRect.y, matRect.w, matRect.h, matRad);
+    ctx.clip();
+
+    const dotStep = Math.round(20 * scale);
     const dotSz = Math.max(1.1, 1.3 * scale);
-    ctx.fillStyle = core.overdriveTimer > 0 ? 'rgba(180, 83, 9, 0.14)' : 'rgba(154, 132, 100, 0.18)';
-    for (let gx = r.x + dotStep * 0.5; gx < r.x + r.w; gx += dotStep) {
-      for (let gy = r.y + dotStep * 0.5; gy < r.y + r.h; gy += dotStep) {
+    ctx.fillStyle = inOverdrive ? 'rgba(180, 83, 9, 0.14)' : 'rgba(154, 132, 100, 0.19)';
+    for (let gx = matRect.x + dotStep * 0.6; gx < matRect.x + matRect.w; gx += dotStep) {
+      for (let gy = matRect.y + dotStep * 0.6; gy < matRect.y + matRect.h; gy += dotStep) {
         ctx.fillRect(gx, gy, dotSz, dotSz);
       }
     }
 
-    const laneCount = 3;
-    const laneSpacing = r.w / (laneCount + 1);
-    const dashLen = 14 * scale;
-    const gapLen = 14 * scale;
+    // Ultra-subtle ambient desk-mat scroll rules (replaces harsh empty tracks)
+    const laneCount = 2;
+    const laneSpacing = matRect.w / (laneCount + 1);
+    const dashLen = 10 * scale;
+    const gapLen = 18 * scale;
     const period = dashLen + gapLen;
     const offset = core.trackScrollOffset % period;
 
-    ctx.strokeStyle = core.overdriveTimer > 0 ? 'rgba(217, 119, 6, 0.2)' : 'rgba(140, 115, 85, 0.13)';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = inOverdrive ? 'rgba(217, 119, 6, 0.13)' : 'rgba(140, 115, 85, 0.065)';
+    ctx.lineWidth = 1;
     for (let i = 1; i <= laneCount; i++) {
-      const lx = Math.round(r.x + laneSpacing * i);
-      for (let y = r.y - period + offset; y < r.y + r.h; y += period) {
+      const lx = Math.round(matRect.x + laneSpacing * i);
+      for (let y = matRect.y - period + offset; y < matRect.y + matRect.h; y += period) {
         ctx.beginPath();
-        ctx.moveTo(lx, Math.max(r.y, y));
-        ctx.lineTo(lx, Math.min(r.y + r.h, y + dashLen));
+        ctx.moveTo(lx, Math.max(matRect.y, y));
+        ctx.lineTo(lx, Math.min(matRect.y + matRect.h, y + dashLen));
         ctx.stroke();
       }
+    }
+
+    // Subtle corner registration ticks on cutting mat (journal drafting feel)
+    const tick = Math.round(7 * scale);
+    ctx.strokeStyle = 'rgba(140, 115, 85, 0.22)';
+    ctx.lineWidth = 1.2;
+    const corners: Array<[number, number, number, number]> = [
+      [matRect.x + 8 * scale, matRect.y + 8 * scale, 1, 1],
+      [matRect.x + matRect.w - 8 * scale, matRect.y + 8 * scale, -1, 1],
+      [matRect.x + 8 * scale, matRect.y + matRect.h - 8 * scale, 1, -1],
+      [matRect.x + matRect.w - 8 * scale, matRect.y + matRect.h - 8 * scale, -1, -1],
+    ];
+    for (const [cx0, cy0, dx, dy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx0, cy0 + dy * tick);
+      ctx.lineTo(cx0, cy0);
+      ctx.lineTo(cx0 + dx * tick, cy0);
+      ctx.stroke();
+    }
+
+    // Responsive Bottom Defense / Tear-Capture Sightline (glows amber when words fly to slots, crimson when cards approach)
+    const dangerRatio = core.getSpeedTelemetry().dangerRatio;
+    const hasFlying = core.flyingTiles.length > 0;
+    const baselineY = matRect.y + matRect.h - Math.round(13 * scale);
+    const lineColor =
+      dangerRatio > 0.65
+        ? `rgba(220, 38, 38, ${0.28 + Math.min(0.45, (dangerRatio - 0.65) * 1.1)})`
+        : hasFlying
+        ? 'rgba(217, 119, 6, 0.42)'
+        : inOverdrive
+        ? 'rgba(217, 119, 6, 0.28)'
+        : 'rgba(140, 115, 85, 0.22)';
+
+    ctx.save();
+    ctx.setLineDash([5 * scale, 4 * scale]);
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = hasFlying || dangerRatio > 0.65 ? 1.4 : 1.05;
+    ctx.beginPath();
+    ctx.moveTo(matRect.x + 14 * scale, baselineY - Math.round(9 * scale));
+    ctx.lineTo(matRect.x + matRect.w - 14 * scale, baselineY - Math.round(9 * scale));
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.font = `700 ${this.fs(9.3, scale, 8.6)}px ${FONT_STACK}`;
+    ctx.fillStyle =
+      dangerRatio > 0.65
+        ? 'rgba(185, 28, 28, 0.72)'
+        : hasFlying
+        ? 'rgba(180, 83, 9, 0.76)'
+        : 'rgba(138, 117, 92, 0.50)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const sightLabel =
+      dangerRatio > 0.65
+        ? '压顶警戒 · 划切废字或反击击退'
+        : hasFlying
+        ? '正在拆词装槽 · 凑齐矛头+动+语气甩回'
+        : '划切废字减速 · 点选橙色【动】字装槽';
+    ctx.fillText(sightLabel, matRect.x + matRect.w * 0.5, baselineY);
+
+    ctx.restore();
+  }
+
+  private doesTokenMatchRevealedWeakness(tok: BannerToken, core: GameCore): boolean {
+    if (!core.bossWeaknessRevealed || tok.isGarbled || tok.isFakeGold) return false;
+    switch (core.bossWeaknessKind) {
+      case 'retort':
+        return tok.text === '？';
+      case 'madness':
+        return tok.text === '！' || tok.text === '！！！';
+      case 'blame':
+        return (
+          tok.speakerSide === 'boss' ||
+          ['你', '老板', '改', '搞', '做', '完', '发', '跑', '顶', '帮', '归', '背', '担'].includes(tok.text)
+        );
+      case 'slacker':
+        return (
+          tok.speakerSide === 'self' ||
+          ['不', '走', '下', '班', '钱', '嘛', '吧', '睡', '赔'].includes(tok.text)
+        );
     }
   }
 
@@ -3528,75 +3871,257 @@ export class CanvasRenderer {
     core: GameCore,
     banner: SentenceBanner
   ): void {
-    const { scale } = core.layout;
+    const { arenaRect, scale } = core.layout;
     const rad = Math.round(10 * scale);
     const isMentionAll = banner.specialKind === 'mention_all';
     const isRecalling = banner.specialKind === 'recalling';
     const isFrozen = banner.freezeTimer > 0;
+    const inOverdrive = core.overdriveTimer > 0;
+    const swayPhase = banner.swayPhase ?? banner.id * 0.9;
+    const isMovingDown = !isFrozen && !inOverdrive && banner.vy > 3 * scale;
+    const isRecoilingUp = banner.vy < -10 * scale;
+    const approachRatio = Math.max(
+      0,
+      Math.min(1, (banner.y + banner.h - arenaRect.y) / Math.max(1, arenaRect.h))
+    );
+    const isPressingClose = approachRatio > 0.62 && !isFrozen && !inOverdrive;
+    const isCriticalClose = approachRatio > 0.78 && !isFrozen && !inOverdrive;
 
-    ctx.save();
-    if (banner.spawnAnim && banner.spawnAnim > 0) {
-      const pop = 1 + banner.spawnAnim * 0.04;
-      const cx = banner.x + banner.w * 0.5;
-      const cy = banner.y + banner.h * 0.5;
-      ctx.translate(cx, cy);
-      ctx.scale(pop, pop);
-      ctx.translate(-cx, -cy);
+    // 0. Projected contact shadow on the bottom defense line (darkens & widens as card bears down!)
+    if (approachRatio > 0.25 && !inOverdrive) {
+      const projAlpha = Math.min(0.32, (approachRatio - 0.25) * 0.42);
+      const projW = banner.w * (0.62 + approachRatio * 0.34);
+      const projH = (3.5 + approachRatio * 4.5) * scale;
+      const projX = banner.x + (banner.w - projW) * 0.5;
+      const projY = arenaRect.y + arenaRect.h - Math.round(21 * scale);
+      ctx.save();
+      ctx.fillStyle = isCriticalClose
+        ? `rgba(220, 38, 38, ${(projAlpha * 1.15).toFixed(2)})`
+        : `rgba(92, 67, 40, ${projAlpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(projX + projW * 0.5, projY, projW * 0.5, projH * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
-    // Warm paper drop shadow so card separates crisply from desk mat
+    // 1. Manga slipstream speed-lines trailing ABOVE the card (clearly reads as downward motion!)
+    if (isMovingDown || isRecoilingUp) {
+      const speedNorm = Math.min(1.6, Math.abs(banner.vy) / Math.max(1, 26 * scale));
+      const streakCount = 5;
+      const baseLen = (10 + speedNorm * 12 + approachRatio * 8) * scale;
+      ctx.save();
+      ctx.strokeStyle = isRecoilingUp
+        ? 'rgba(2, 132, 199, 0.45)'
+        : isCriticalClose || isMentionAll
+        ? 'rgba(220, 38, 38, 0.36)'
+        : 'rgba(138, 108, 73, 0.26)';
+      ctx.lineWidth = 1.35 * scale;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < streakCount; i++) {
+        const frac = (i + 0.5) / streakCount;
+        const sx = banner.x + banner.w * (0.1 + frac * 0.8);
+        const phase = (core.totalTime * (isRecoilingUp ? 9 : 4.2 + speedNorm * 1.8) + i * 0.37 + swayPhase) % 1;
+        const len = baseLen * (0.55 + 0.45 * Math.sin((i + 1) * 1.9));
+        if (isRecoilingUp) {
+          const sy0 = banner.y + banner.h + phase * 8 * scale;
+          ctx.globalAlpha = (1 - phase) * 0.65;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy0);
+          ctx.lineTo(sx, sy0 + len);
+          ctx.stroke();
+        } else {
+          const sy0 = banner.y - 2 * scale - phase * 10 * scale;
+          ctx.globalAlpha = (1 - phase) * (0.35 + approachRatio * 0.38);
+          ctx.beginPath();
+          ctx.moveTo(sx, sy0);
+          ctx.lineTo(sx, sy0 - len);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 2. Animated downward-marching pressure chevrons directly below the card (pressing toward player!)
+    if (isMovingDown && arenaRect.y + arenaRect.h - (banner.y + banner.h) > 18 * scale) {
+      const chevCx = banner.x + banner.w * 0.5;
+      const chevSpan = Math.min(banner.w * 0.52, 120 * scale);
+      const chevCol = isCriticalClose || isMentionAll ? '#DC2626' : isPressingClose ? '#D97706' : '#9E7D54';
+      const march = (core.totalTime * (2.6 + approachRatio * 2.2)) % 1;
+      ctx.save();
+      ctx.strokeStyle = chevCol;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let row = 0; row < 2; row++) {
+        const u = (march + row * 0.5) % 1;
+        const cy = banner.y + banner.h + (4 + u * 16) * scale;
+        const alpha = Math.sin(u * Math.PI) * (0.28 + approachRatio * 0.44);
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = (1.4 + approachRatio * 0.6) * scale;
+        for (const xOff of [-chevSpan * 0.45, 0, chevSpan * 0.45]) {
+          const x0 = chevCx + xOff;
+          ctx.beginPath();
+          ctx.moveTo(x0 - 5 * scale, cy - 2.4 * scale);
+          ctx.lineTo(x0, cy + 2.2 * scale);
+          ctx.lineTo(x0 + 5 * scale, cy - 2.4 * scale);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 3. Card Transform: subtle perspective loom (grows heavier as it approaches) + organic sway + urgent tremor
     ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.17)';
-    ctx.shadowBlur = 7 * scale;
-    ctx.shadowOffsetY = 3.5 * scale;
-    const cardBg = banner.hitFlash > 0.2 ? '#FEF3C7' : isFrozen ? '#F0F9FF' : '#FAF4E7';
+    const cx = banner.x + banner.w * 0.5;
+    const cy = banner.y + banner.h * 0.5;
+    const spawnPop = banner.spawnAnim && banner.spawnAnim > 0 ? banner.spawnAnim * 0.035 : 0;
+    const loomScale = 0.975 + approachRatio * 0.045 + spawnPop;
+    const swayAngle = isMovingDown
+      ? Math.sin(core.totalTime * 2.6 + swayPhase) * 0.007
+      : 0;
+    const tremorX = isCriticalClose ? Math.sin(core.totalTime * 48 + banner.id) * 1.15 * scale : 0;
+    const tremorY = isCriticalClose ? Math.cos(core.totalTime * 42 + banner.id) * 0.6 * scale : 0;
+    ctx.translate(cx + tremorX, cy + tremorY);
+    ctx.rotate(swayAngle);
+    ctx.scale(loomScale, loomScale);
+    ctx.translate(-cx, -cy);
+
+    // Subtle angled kraft under-slip (shifts slightly backward when falling to suggest paper inertia)
+    ctx.save();
+    ctx.translate(cx, cy + (isMovingDown ? -1.4 : 1.6) * scale);
+    ctx.rotate(banner.id % 2 === 0 ? 0.009 : -0.009);
+    this.fillRoundRect(
+      ctx,
+      -banner.w * 0.5,
+      -banner.h * 0.5,
+      banner.w,
+      banner.h,
+      rad,
+      isMentionAll || isCriticalClose ? '#F6CFD4' : isFrozen ? '#D6ECFA' : '#E7D8BE'
+    );
+    ctx.restore();
+
+    // Progressive looming drop shadow (heavier & deeper as Boss's words close in)
+    ctx.save();
+    ctx.shadowColor = isCriticalClose
+      ? 'rgba(185, 28, 28, 0.28)'
+      : `rgba(74, 53, 32, ${(0.14 + approachRatio * 0.14).toFixed(2)})`;
+    ctx.shadowBlur = (6 + approachRatio * 9) * scale;
+    ctx.shadowOffsetY = (2.5 + approachRatio * 6) * scale;
+    const cardBg =
+      banner.hitFlash > 0.2
+        ? '#FEF3C7'
+        : isFrozen
+        ? '#F2FAFE'
+        : isCriticalClose
+        ? '#FFF5F5'
+        : '#FCF7EC';
     this.fillRoundRect(ctx, banner.x, banner.y, banner.w, banner.h, rad, cardBg);
     ctx.restore();
 
-    const cardBorder = isMentionAll
-      ? '#DC2626'
-      : isRecalling
-      ? '#D97706'
-      : isFrozen
-      ? '#0284C7'
-      : '#8C6D46';
+    const cardBorder =
+      isMentionAll || isCriticalClose
+        ? '#DC2626'
+        : isRecalling || isPressingClose
+        ? '#D97706'
+        : isFrozen
+        ? '#0284C7'
+        : '#856946';
 
-    // Header band inside chat message card
-    const headerBg = isMentionAll
-      ? '#FEE2E2'
-      : isRecalling
-      ? '#FEF3C7'
-      : isFrozen
-      ? '#E0F2FE'
-      : '#EADBC2';
+    // Header band inside chat message memo card + clipped bottom pressure progress bar
+    const headerBg =
+      isMentionAll || isCriticalClose
+        ? '#FEE2E2'
+        : isRecalling || isPressingClose
+        ? '#FEF3C7'
+        : isFrozen
+        ? '#E0F2FE'
+        : '#EFE2CB';
     ctx.save();
     this.roundRectPath(ctx, banner.x, banner.y, banner.w, banner.h, rad);
     ctx.clip();
     ctx.fillStyle = headerBg;
     ctx.fillRect(banner.x, banner.y, banner.w, banner.headerH);
-    ctx.fillStyle = 'rgba(124, 92, 56, 0.18)';
-    ctx.fillRect(banner.x, banner.y + banner.headerH - 1, banner.w, 1);
+    // Subtle perforated dashed memo tear-line under header
+    ctx.setLineDash([3 * scale, 2.5 * scale]);
+    ctx.strokeStyle = 'rgba(124, 92, 56, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(banner.x + 6 * scale, banner.y + banner.headerH - 0.5);
+    ctx.lineTo(banner.x + banner.w - 6 * scale, banner.y + banner.headerH - 0.5);
+    ctx.stroke();
+    ctx.setLineDash([]);
     this.drawKraftGrain(ctx, banner.x, banner.y + banner.headerH, banner.w, banner.h - banner.headerH, banner.id, scale);
+
+    // Bottom impending-pressure bar along the bottom edge of the falling card
+    if (!inOverdrive && core.tutorialStep === 0) {
+      const barH = Math.max(2.5, Math.round(3 * scale));
+      const barY = banner.y + banner.h - barH;
+      ctx.fillStyle = 'rgba(133, 105, 70, 0.14)';
+      ctx.fillRect(banner.x, barY, banner.w, barH);
+      ctx.fillStyle = isCriticalClose
+        ? '#DC2626'
+        : isPressingClose
+        ? '#EA580C'
+        : isFrozen
+        ? '#0284C7'
+        : '#D97706';
+      ctx.fillRect(banner.x, barY, banner.w * approachRatio, barH);
+    }
     ctx.restore();
 
-    this.strokeRoundRect(ctx, banner.x, banner.y, banner.w, banner.h, rad, cardBorder, isMentionAll || isRecalling ? 2.1 : 1.7);
+    this.strokeRoundRect(
+      ctx,
+      banner.x,
+      banner.y,
+      banner.w,
+      banner.h,
+      rad,
+      cardBorder,
+      isMentionAll || isRecalling || isCriticalClose ? 2.1 : isPressingClose ? 1.8 : 1.55
+    );
 
     // Header label + special indicator
     const hCy = banner.y + banner.headerH * 0.5;
-    if (isMentionAll) {
+    if (isMentionAll || isCriticalClose) {
       this.drawVectorIcon(ctx, 'siren', banner.x + 12 * scale, hCy, 11 * scale, '#DC2626');
     } else if (isRecalling) {
       this.drawVectorIcon(ctx, 'warning', banner.x + 12 * scale, hCy, 11 * scale, '#D97706');
     } else if (isFrozen) {
       this.drawVectorIcon(ctx, 'sparkle', banner.x + 12 * scale, hCy, 11 * scale, '#0284C7');
+    } else {
+      // Tiny animated downward dispatch arrow bullet replacing static dot
+      const bob = isMovingDown ? Math.sin(core.totalTime * 6 + swayPhase) * 1.1 * scale : 0;
+      const ax = banner.x + 11 * scale;
+      const ay = hCy + bob;
+      ctx.fillStyle = isPressingClose ? '#D97706' : '#B45309';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay + 2.8 * scale);
+      ctx.lineTo(ax - 2.8 * scale, ay - 1.6 * scale);
+      ctx.lineTo(ax + 2.8 * scale, ay - 1.6 * scale);
+      ctx.closePath();
+      ctx.fill();
     }
 
-    ctx.font = `800 ${this.fs(10.5, scale, 10)}px ${FONT_STACK}`;
-    ctx.fillStyle = isMentionAll ? '#991B1B' : isRecalling ? '#92400E' : '#4A3520';
+    ctx.font = `800 ${this.fs(10.4, scale, 9.8)}px ${FONT_STACK}`;
+    ctx.fillStyle = isMentionAll || isCriticalClose ? '#991B1B' : isRecalling ? '#92400E' : '#4A3520';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const tagLeft = isMentionAll || isRecalling || isFrozen ? banner.x + 22 * scale : banner.x + 10 * scale;
-    ctx.fillText(this.truncateText(ctx, banner.chatTag, banner.w - 64 * scale), tagLeft, hCy + 0.5);
+    const hasUngildedPureVerb = banner.tokens.some(
+      (tk) =>
+        !tk.removed &&
+        !tk.picked &&
+        !tk.isGarbled &&
+        !tk.isKeyword &&
+        tk.posTag === 'VERB' &&
+        classifySpeakerSide(tk.text) === 'neutral'
+    );
+    const gildThreshold = banner.gildThreshold ?? 3;
+    const gildProgress = Math.min(gildThreshold, banner.gildProgress ?? 0);
+    const showGildDone = core.tutorialStep === 0 && Boolean(banner.gildedBySlice);
+    const showGildProgress = core.tutorialStep === 0 && !banner.gildedBySlice && hasUngildedPureVerb && gildThreshold > 0;
+    const headerRightReserve = showGildProgress || showGildDone ? 92 * scale : 72 * scale;
+    const tagLeft = isMentionAll || isCriticalClose || isRecalling || isFrozen ? banner.x + 22 * scale : banner.x + 18 * scale;
+    ctx.fillText(this.truncateText(ctx, banner.chatTag, banner.w - headerRightReserve), tagLeft, hCy + 0.5);
 
     if (isRecalling && banner.maxRecallTimer > 0) {
       const remTxt = `${banner.recallTimer.toFixed(1)}s`;
@@ -3609,11 +4134,122 @@ export class CanvasRenderer {
       ctx.fillStyle = '#0284C7';
       ctx.textAlign = 'right';
       ctx.fillText('已冰冻', banner.x + banner.w - 8 * scale, hCy + 0.5);
+    } else if (isCriticalClose) {
+      const blink = 0.65 + 0.35 * Math.sin(core.totalTime * 14);
+      ctx.save();
+      ctx.globalAlpha = blink;
+      ctx.font = `900 ${this.fs(9.8, scale, 9.2)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#DC2626';
+      ctx.textAlign = 'right';
+      ctx.fillText('即将压顶!', banner.x + banner.w - 8 * scale, hCy + 0.5);
+      ctx.restore();
+    } else if (showGildDone) {
+      // Golden refined stamp badge on header right (procedural star icon, zero emoji)
+      const pillW = Math.round(52 * scale);
+      const pillH = Math.round(14 * scale);
+      const pillX = banner.x + banner.w - pillW - 6 * scale;
+      const pillY = hCy - pillH * 0.5;
+      this.fillRoundRect(ctx, pillX, pillY, pillW, pillH, 4 * scale, '#FEF08A');
+      this.strokeRoundRect(ctx, pillX, pillY, pillW, pillH, 4 * scale, '#D97706', 1.1);
+      this.drawStarIcon(ctx, pillX + 8.5 * scale, hCy, 3.6 * scale, '#F59E0B', '#B45309');
+      ctx.font = `800 ${this.fs(8.6, scale, 8)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#92400E';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('已镀金', pillX + 15 * scale, hCy + 0.4);
+    } else if (showGildProgress) {
+      // Compact Slice-to-Gild progress pill with procedural golden pips
+      const pipCount = Math.min(4, gildThreshold);
+      const pipR = 2.4 * scale;
+      const pipGap = 6.6 * scale;
+      const pipsW = (pipCount - 1) * pipGap + pipR * 2;
+      const pillW = Math.round(44 * scale + pipsW);
+      const pillH = Math.round(14 * scale);
+      const pillX = banner.x + banner.w - pillW - 6 * scale;
+      const pillY = hCy - pillH * 0.5;
+      const hasAny = gildProgress > 0;
+      this.fillRoundRect(ctx, pillX, pillY, pillW, pillH, 4 * scale, hasAny ? '#FEF9C3' : 'rgba(255, 251, 235, 0.78)');
+      this.strokeRoundRect(ctx, pillX, pillY, pillW, pillH, 4 * scale, hasAny ? '#D97706' : '#C9B38C', 1.0);
+      ctx.font = `800 ${this.fs(8.4, scale, 7.8)}px ${FONT_STACK}`;
+      ctx.fillStyle = hasAny ? '#B45309' : '#7C6244';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('切字镀金', pillX + 4.5 * scale, hCy + 0.4);
+      const pipStartX = pillX + 40 * scale;
+      for (let p = 0; p < pipCount; p++) {
+        const px = pipStartX + p * pipGap;
+        ctx.beginPath();
+        ctx.arc(px, hCy, pipR, 0, Math.PI * 2);
+        if (p < gildProgress) {
+          ctx.fillStyle = '#F59E0B';
+          ctx.fill();
+          ctx.strokeStyle = '#92400E';
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#EFE4CF';
+          ctx.fill();
+          ctx.strokeStyle = '#BFA885';
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        }
+      }
+    } else if (isPressingClose) {
+      ctx.font = `800 ${this.fs(9.6, scale, 9)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#C2410C';
+      ctx.textAlign = 'right';
+      ctx.fillText('逼近中', banner.x + banner.w - 8 * scale, hCy + 0.5);
+    } else if (isMovingDown && core.tutorialStep === 0) {
+      ctx.font = `700 ${this.fs(9.2, scale, 8.6)}px ${FONT_STACK}`;
+      ctx.fillStyle = 'rgba(133, 105, 70, 0.72)';
+      ctx.textAlign = 'right';
+      ctx.fillText('下压中', banner.x + banner.w - 8 * scale, hCy + 0.5);
     }
 
-    // Individual Character Tiles inside banner
+    // Individual Character Tiles inside banner (removed tiles leave perforated tear-out or shred scars!)
     for (const tok of banner.tokens) {
-      if (tok.removed) continue;
+      if (tok.removed) {
+        const gx = banner.x + tok.localX;
+        const gy = banner.y + tok.localY;
+        const gw = tok.w;
+        const gh = tok.h - Math.round(2 * scale);
+        const gradRad = Math.round(6 * scale);
+        ctx.save();
+        if (tok.picked) {
+          // Perforated memo cutout showing the exact word torn out into the sentence slots
+          this.fillRoundRect(ctx, gx + 1, gy + 1, gw - 2, gh - 2, gradRad, 'rgba(217, 119, 6, 0.08)');
+          ctx.setLineDash([3 * scale, 2.5 * scale]);
+          this.strokeRoundRect(
+            ctx,
+            gx + 1,
+            gy + 1,
+            gw - 2,
+            gh - 2,
+            gradRad,
+            tok.posTag === 'VERB' ? 'rgba(217, 119, 6, 0.48)' : 'rgba(2, 132, 199, 0.42)',
+            1.15
+          );
+          ctx.setLineDash([]);
+          ctx.font = `800 ${this.fs(tok.text.length >= 2 ? 10.6 : 13.5, scale, tok.text.length >= 2 ? 9.4 : 11.5)}px ${FONT_STACK}`;
+          ctx.fillStyle = 'rgba(120, 95, 68, 0.24)';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tok.text, gx + gw * 0.5, gy + gh * 0.48);
+        } else {
+          // Subtle shredded paper gap where waste character was sliced away
+          ctx.setLineDash([2.5 * scale, 3 * scale]);
+          this.strokeRoundRect(ctx, gx + 2, gy + 2, gw - 4, gh - 4, gradRad, 'rgba(148, 125, 96, 0.22)', 0.9);
+          ctx.setLineDash([]);
+          ctx.strokeStyle = 'rgba(180, 148, 110, 0.26)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(gx + 5 * scale, gy + gh - 5 * scale);
+          ctx.lineTo(gx + gw - 5 * scale, gy + 5 * scale);
+          ctx.stroke();
+        }
+        ctx.restore();
+        continue;
+      }
       this.drawBannerToken(ctx, core, banner, tok);
     }
 
@@ -3633,6 +4269,8 @@ export class CanvasRenderer {
     const ty = banner.y + tok.localY + popY;
     const tw = tok.w;
     const th = tok.h;
+    const lipOff = Math.round(2 * scale);
+    const faceH = Math.max(16, th - lipOff);
     const rad = Math.round(6.5 * scale);
 
     const isTutorialFreezeTarget =
@@ -3641,8 +4279,30 @@ export class CanvasRenderer {
     const isGold = tok.isKeyword && !tok.isFakeGold;
     const isFakeGold = Boolean(tok.isFakeGold);
     const isGarbled = Boolean(tok.isGarbled);
+    const isVerbTile = tok.posTag === 'VERB' && !isGarbled;
+    const isSubTile = tok.posTag === 'SUB' && !isGarbled;
+    const matchesWeakness = this.doesTokenMatchRevealedWeakness(tok, core);
+    const wkPal = this.getWeaknessPalette(core.bossWeaknessKind);
 
-    // 3D Bottom Lip
+    // Dynamic context guide: once a spearhead (老板/我) is loaded and no pure verb is seated/flying yet,
+    // spotlight pure VERB tiles with a pulsing anchor + miniature downward arrow icon!
+    const hasLoadedSpearhead =
+      core.isSpeakerSideEnabled() &&
+      core.state === 'PLAYING' &&
+      core.sentenceSlots.some((t) => t !== null && (t.speakerSide === 'self' || t.speakerSide === 'boss'));
+    const hasLoadedPureVerb =
+      hasLoadedSpearhead &&
+      (core.sentenceSlots.some((t) => t !== null && t.posTag === 'VERB' && t.speakerSide !== 'boss' && t.speakerSide !== 'self') ||
+        core.flyingTiles.some((f) => f.posTag === 'VERB' && f.tileData.speakerSide !== 'boss' && f.tileData.speakerSide !== 'self'));
+    const highlightNeededVerb =
+      hasLoadedSpearhead &&
+      !hasLoadedPureVerb &&
+      isVerbTile &&
+      !isFakeGold &&
+      tok.speakerSide !== 'boss' &&
+      tok.speakerSide !== 'self';
+
+    // 3D Bottom Lip kept cleanly inside token bounds for crisp row breathing room
     const lipColor = isGold
       ? '#D97706'
       : isFakeGold
@@ -3651,14 +4311,25 @@ export class CanvasRenderer {
       ? '#0284C7'
       : isGarbled
       ? '#475569'
-      : '#B99E78';
-    this.fillRoundRect(ctx, tx, ty + 2.5 * scale, tw, th, rad, lipColor);
+      : highlightNeededVerb
+      ? '#C2410C'
+      : isVerbTile
+      ? '#C87F2D'
+      : isSubTile
+      ? '#8CB4D2'
+      : matchesWeakness
+      ? wkPal.border
+      : '#C2AA86';
+    this.fillRoundRect(ctx, tx, ty + lipOff, tw, faceH, rad, lipColor);
 
-    // Tile Body
+    // Tile Body — distinct warm amber paper for VERB vs crisp cool parchment-blue for SUB
     let bodyFill: string | CanvasGradient = '#FFFFFF';
-    let borderColor = '#7C5C38';
+    let borderColor = '#8A6C49';
     if (isGold) {
-      bodyFill = '#FEF08A';
+      const goldGrad = ctx.createLinearGradient(0, ty, 0, ty + faceH);
+      goldGrad.addColorStop(0, '#FEF9C3');
+      goldGrad.addColorStop(1, '#FDE68A');
+      bodyFill = goldGrad;
       borderColor = '#D97706';
     } else if (isFakeGold) {
       bodyFill = '#FEF9C3';
@@ -3669,59 +4340,171 @@ export class CanvasRenderer {
     } else if (isGarbled) {
       bodyFill = '#E2E8F0';
       borderColor = '#64748B';
+    } else if (isVerbTile) {
+      const verbGrad = ctx.createLinearGradient(0, ty, 0, ty + faceH);
+      verbGrad.addColorStop(0, '#FFFDF5');
+      verbGrad.addColorStop(1, '#FDECC7');
+      bodyFill = verbGrad;
+      borderColor = highlightNeededVerb ? '#EA580C' : '#C26617';
+    } else if (isSubTile) {
+      const subGrad = ctx.createLinearGradient(0, ty, 0, ty + faceH);
+      subGrad.addColorStop(0, '#FAFDFF');
+      subGrad.addColorStop(1, '#EAF4FC');
+      bodyFill = subGrad;
+      borderColor = matchesWeakness ? wkPal.accent : '#6B9AB8';
     } else {
-      const tileGrad = ctx.createLinearGradient(0, ty, 0, ty + th);
+      const tileGrad = ctx.createLinearGradient(0, ty, 0, ty + faceH);
       tileGrad.addColorStop(0, '#FFFDF9');
-      tileGrad.addColorStop(1, '#F5EBDC');
+      tileGrad.addColorStop(1, '#F4ECFA');
       bodyFill = tileGrad;
+      borderColor = matchesWeakness ? wkPal.accent : '#8B65C7';
     }
 
-    this.fillRoundRect(ctx, tx, ty, tw, th, rad, bodyFill);
-    this.strokeRoundRect(ctx, tx, ty, tw, th, rad, borderColor, isGold || isFreeze ? 1.85 : 1.4);
+    this.fillRoundRect(ctx, tx, ty, tw, faceH, rad, bodyFill);
+
+    // Clipped top POS color ribbon (SUB=sky blue, VERB=bold amber, PUNCT=violet) for instant peripheral read
+    const posColor = this.getPosTagColor(tok.posTag);
+    if (!isGarbled) {
+      ctx.save();
+      this.roundRectPath(ctx, tx, ty, tw, faceH, rad);
+      ctx.clip();
+      ctx.fillStyle = highlightNeededVerb ? '#EA580C' : posColor;
+      ctx.globalAlpha = isGold ? 0.7 : isVerbTile ? 0.94 : 0.78;
+      ctx.fillRect(tx, ty, tw, Math.max(2.2, (isVerbTile ? 3.1 : 2.3) * scale));
+      ctx.restore();
+    }
+
+    this.strokeRoundRect(
+      ctx,
+      tx,
+      ty,
+      tw,
+      faceH,
+      rad,
+      borderColor,
+      highlightNeededVerb ? 2.1 : isGold || isFreeze || isVerbTile ? 1.75 : matchesWeakness ? 1.55 : 1.25
+    );
+
+    // Dynamic pulsing halo + procedural downward slot-in arrow when spearhead is waiting for a VERB!
+    if (highlightNeededVerb && !isTutorialFreezeTarget) {
+      const vPulse = 0.45 + 0.45 * Math.sin(core.totalTime * 7.5 + tok.id * 0.7);
+      ctx.save();
+      ctx.globalAlpha = vPulse;
+      this.strokeRoundRect(ctx, tx - 1.6, ty - 1.6, tw + 3.2, faceH + 3.2, rad + 1.6, '#EA580C', 1.75);
+      ctx.restore();
+
+      // Procedural miniature downward arrow badge at top-left (zero emoji)
+      const bob = Math.sin(core.totalTime * 8 + tok.id) * 1.1 * scale;
+      const ax = tx + 6.2 * scale;
+      const ay = ty + 7.2 * scale + bob;
+      ctx.save();
+      ctx.fillStyle = '#EA580C';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay + 2.8 * scale);
+      ctx.lineTo(ax - 3.1 * scale, ay - 1.2 * scale);
+      ctx.lineTo(ax - 1.1 * scale, ay - 1.2 * scale);
+      ctx.lineTo(ax - 1.1 * scale, ay - 3.2 * scale);
+      ctx.lineTo(ax + 1.1 * scale, ay - 3.2 * scale);
+      ctx.lineTo(ax + 1.1 * scale, ay - 1.2 * scale);
+      ctx.lineTo(ax + 3.1 * scale, ay - 1.2 * scale);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else if (matchesWeakness && !isTutorialFreezeTarget) {
+      const wkPulse = 0.35 + 0.35 * Math.sin(core.totalTime * 6 + tok.id);
+      ctx.save();
+      ctx.globalAlpha = wkPulse;
+      this.strokeRoundRect(ctx, tx - 1.2, ty - 1.2, tw + 2.4, faceH + 2.4, rad + 1.2, wkPal.accent, 1.4);
+      ctx.restore();
+    }
 
     // Tutorial highlight pulse
     if (isTutorialFreezeTarget) {
       const pulse = 0.5 + 0.5 * Math.sin(core.totalTime * 8);
-      this.strokeRoundRect(ctx, tx - 2, ty - 2, tw + 4, th + 4, rad + 2, `rgba(2, 132, 199, ${0.4 + 0.5 * pulse})`, 2.2);
+      this.strokeRoundRect(ctx, tx - 2, ty - 2, tw + 4, faceH + 4, rad + 2, `rgba(2, 132, 199, ${0.4 + 0.5 * pulse})`, 2.2);
     }
 
-    // POS Color Dot (bottom-left of tile: SUB=sky blue, VERB=amber, PUNCT=violet)
-    const posColor = this.getPosTagColor(tok.posTag);
-    if (!isGarbled) {
+    // Special corner badge (Star for Gold, Spark for Blast, Weakness dot for revealed weakness match)
+    if (isGold) {
+      this.drawStarIcon(ctx, tx + tw - 5.5 * scale, ty + 6.5 * scale, 3.4 * scale, '#F59E0B', '#B45309');
+    } else if (isFakeGold) {
+      this.drawVectorIcon(ctx, 'warning', tx + tw - 5.5 * scale, ty + 6.5 * scale, 6.2 * scale, '#9333EA');
+    } else if (tok.specialFunc === 'blast') {
+      this.drawVectorIcon(ctx, 'bolt', tx + tw - 5.5 * scale, ty + 6.5 * scale, 6.2 * scale, '#DC2626');
+    } else if (matchesWeakness && !highlightNeededVerb) {
       ctx.beginPath();
-      ctx.arc(tx + 5.5 * scale, ty + th - 5.5 * scale, 2.3 * scale, 0, Math.PI * 2);
-      ctx.fillStyle = posColor;
+      ctx.arc(tx + 5.5 * scale, ty + 6.8 * scale, 2.2 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = wkPal.accent;
       ctx.fill();
     }
 
-    // Special corner badge (Star for Gold, Spark for Blast, Ice for Freeze)
-    if (isGold) {
-      this.drawStarIcon(ctx, tx + tw - 5.5 * scale, ty + 5.5 * scale, 3.6 * scale, '#F59E0B', '#B45309');
-    } else if (isFakeGold) {
-      this.drawVectorIcon(ctx, 'warning', tx + tw - 5.5 * scale, ty + 5.5 * scale, 6.5 * scale, '#9333EA');
-    } else if (tok.specialFunc === 'blast') {
-      this.drawVectorIcon(ctx, 'bolt', tx + tw - 5.5 * scale, ty + 5.5 * scale, 6.5 * scale, '#DC2626');
+    // Golden Slice-to-Gild alchemy shimmer burst when this verb just upgraded to Gold!
+    if (tok.gildedAnim && tok.gildedAnim > 0) {
+      const gAmt = tok.gildedAnim;
+      ctx.save();
+      ctx.globalAlpha = gAmt * 0.85;
+      this.strokeRoundRect(
+        ctx,
+        tx - (1 + (1 - gAmt) * 5) * scale,
+        ty - (1 + (1 - gAmt) * 5) * scale,
+        tw + (2 + (1 - gAmt) * 10) * scale,
+        faceH + (2 + (1 - gAmt) * 10) * scale,
+        rad + 3 * scale,
+        '#FACC15',
+        2.6
+      );
+      this.roundRectPath(ctx, tx, ty, tw, faceH, rad);
+      ctx.clip();
+      ctx.fillStyle = `rgba(255, 251, 200, ${gAmt * 0.58})`;
+      ctx.fillRect(tx, ty, tw, faceH);
+      ctx.restore();
     }
 
-    // Character Text
-    ctx.font = `900 ${this.fs(15.5, scale, 13)}px ${FONT_STACK}`;
+    // Character Text (2-character compound workplace hotwords use crisp balanced sizing)
+    const isCompoundTile = Boolean(tok.isCompound) || tok.text.length >= 2;
+    ctx.font = `900 ${this.fs(isCompoundTile ? 12.4 : 15.2, scale, isCompoundTile ? 10.6 : 13)}px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (isGarbled) {
       ctx.fillStyle = '#475569';
-      ctx.fillText('▓?', tx + tw * 0.5, ty + th * 0.48);
+      ctx.fillText('▓?', tx + tw * 0.5, ty + faceH * 0.5);
     } else {
-      ctx.fillStyle = '#3B2818';
-      ctx.fillText(tok.text, tx + tw * 0.5, ty + th * 0.45);
+      ctx.fillStyle = isVerbTile ? '#3B1E08' : '#3B2818';
+      ctx.fillText(tok.text, tx + tw * 0.5, ty + faceH * 0.42);
     }
 
-    // Tiny Chinese POS tag at bottom-right
+    // High-contrast POS micro-badge at bottom-right (solid amber pill for 动 / 热词 so verbs pop at a glance!)
     if (!isGarbled) {
-      const posLabel = tok.posTag === 'SUB' ? '主' : tok.posTag === 'VERB' ? '动' : '标';
-      ctx.font = `800 ${this.fs(8.5, scale, 8)}px ${FONT_STACK}`;
-      ctx.fillStyle = posColor;
-      ctx.textAlign = 'right';
-      ctx.fillText(posLabel, tx + tw - 3.5 * scale, ty + th - 6 * scale);
+      const posLabel = tok.isCompound
+        ? '热词'
+        : tok.posTag === 'SUB'
+        ? '主'
+        : tok.posTag === 'VERB'
+        ? '动'
+        : '标';
+      const posPillBg =
+        tok.isCompound
+          ? highlightNeededVerb
+            ? '#DC2626'
+            : '#EA580C'
+          : tok.posTag === 'VERB'
+          ? highlightNeededVerb
+            ? '#EA580C'
+            : '#D97706'
+          : tok.posTag === 'SUB'
+          ? '#DCEFFA'
+          : '#EFE2FC';
+      const posPillText = tok.posTag === 'VERB' || tok.isCompound ? '#FFFFFF' : posColor;
+      const badgeW = Math.round((tok.isCompound ? 20.5 : tok.posTag === 'VERB' ? 12.2 : 11.2) * scale);
+      const badgeH = Math.round((tok.posTag === 'VERB' ? 11 : 10.2) * scale);
+      const bx = tx + tw - badgeW - 2.1 * scale;
+      const by = ty + faceH - badgeH - 1.9 * scale;
+      this.fillRoundRect(ctx, bx, by, badgeW, badgeH, 2.8 * scale, posPillBg);
+      ctx.font = `900 ${this.fs(tok.isCompound ? 7.4 : 7.9, scale, 6.8)}px ${FONT_STACK}`;
+      ctx.fillStyle = posPillText;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(posLabel, bx + badgeW * 0.5, by + badgeH * 0.5 + 0.3);
     }
   }
 
@@ -3739,19 +4522,25 @@ export class CanvasRenderer {
     const boxX = r.x + pad;
     const boxY = r.y + Math.round(6 * scale);
 
+    const removeSlotIdx = core.getTutorialSlotToRemove();
+    const removeTile = removeSlotIdx >= 0 ? core.sentenceSlots[removeSlotIdx] : null;
+    const isDeleteHint = Boolean(removeTile);
+
     this.fillRoundRect(ctx, boxX, boxY + 2, boxW, boxH, 8 * scale, 'rgba(74, 55, 30, 0.16)');
-    this.fillRoundRect(ctx, boxX, boxY, boxW, boxH, 8 * scale, '#FFFDF8');
-    this.strokeRoundRect(ctx, boxX, boxY, boxW, boxH, 8 * scale, '#0284C7', 1.8);
+    this.fillRoundRect(ctx, boxX, boxY, boxW, boxH, 8 * scale, isDeleteHint ? '#FFF5F5' : '#FFFDF8');
+    this.strokeRoundRect(ctx, boxX, boxY, boxW, boxH, 8 * scale, isDeleteHint ? '#DC2626' : '#0284C7', 1.8);
 
     const stepMsgs: Record<number, string> = {
-      1: '第1步：手指横划【切掉】多余废字（保留主+动+标）',
-      2: '第2步：依次【点选】蓝色主+橙色动+紫色标装入下方句槽',
-      3: '第3步：已成句！点击下方鲜红【甩回去！】打破护盾',
-      4: '第2波教学：先横划切碎蓝边【不】字，触发冰冻减速！',
-      5: '干得好！点选发光金词凑齐【主+动+标】发起暴击！',
-      6: '金词已入槽！快点【甩回去！】重创画饼总监！',
+      1: '第1步：横划切碎废字，或直接点下方【老板·反杀】！',
+      2: '第2步：点【老板】+ 橙色【动】字 +【！】把活甩回给老板',
+      3: '反杀已成句！点下方【甩回去！】看老板当场破防！',
+      4: '第2波：先横划切碎蓝边【不】字，冰冻减速大饼！',
+      5: '忍耐被压低！点【我·苟住】+ 金色【动】字 +【！】回血蓄怒',
+      6: '太极苟住就位！点【甩回去！】回血降速再自由反杀！',
     };
-    const msg = stepMsgs[core.tutorialStep] ?? '自由拆词反杀老板！';
+    const msg = isDeleteHint
+      ? `【${removeTile!.text}】多余/占格！点句槽里的红框【${removeTile!.text}】删掉腾位`
+      : stepMsgs[core.tutorialStep] ?? '自由拆词反杀老板！';
 
     // Skip tutorial button on right
     const skipW = Math.round(62 * scale);
@@ -3771,9 +4560,9 @@ export class CanvasRenderer {
     ctx.fillText('跳过教学', skipRect.x + skipW * 0.5, skipRect.y + skipH * 0.5 + 0.5);
     this.pushButton(core, 'btn_skip_tut', skipRect, () => core.skipTutorial());
 
-    this.drawVectorIcon(ctx, 'sparkle', boxX + 14 * scale, boxY + boxH * 0.5, 13 * scale, '#0284C7');
+    this.drawVectorIcon(ctx, isDeleteHint ? 'siren' : 'sparkle', boxX + 14 * scale, boxY + boxH * 0.5, 13 * scale, isDeleteHint ? '#DC2626' : '#0284C7');
     ctx.font = `800 ${this.fs(11, scale, 11)}px ${FONT_STACK}`;
-    ctx.fillStyle = COLORS.inkDark;
+    ctx.fillStyle = isDeleteHint ? '#991B1B' : COLORS.inkDark;
     ctx.textAlign = 'left';
     ctx.fillText(
       this.truncateText(ctx, msg, skipRect.x - boxX - 30 * scale),
@@ -3922,33 +4711,23 @@ export class CanvasRenderer {
       return;
     }
 
-    // Steps 2 & 5: Animated tap-ring + bobbing finger pointer on next needed SUB/VERB/PUNCT tile
+    // Steps 2 & 5: Animated tap-ring + bobbing finger pointer on next needed pure VERB tile in arena
     if (step === 2 || step === 5) {
-      const neededTags: WordPosTag[] = ['SUB', 'VERB', 'PUNCT'];
-      let targetTag: WordPosTag | null = null;
-      for (let idx = 0; idx < neededTags.length; idx++) {
-        const filled =
-          core.sentenceSlots[idx] !== null ||
-          core.flyingTiles.some((f) => f.targetSlotIndex === idx);
-        if (!filled) {
-          targetTag = neededTags[idx];
-          break;
-        }
-      }
-      if (!targetTag) return;
+      const nextTarget = this.getTutorialNextTarget(core);
+      if (!nextTarget || nextTarget.kind !== 'arena_verb') return;
 
       const candidates = banner.tokens.filter(
-        (tk) => !tk.removed && !tk.picked && tk.posTag === targetTag
+        (tk) => !tk.removed && !tk.picked && tk.posTag === 'VERB' && classifySpeakerSide(tk.text) === 'neutral'
       );
       const targetTok =
-        (step === 5 ? candidates.find((tk) => tk.isKeyword) : undefined) ?? candidates[0];
+        (nextTarget.preferGold ? candidates.find((tk) => tk.isKeyword) : undefined) ?? candidates[0];
       if (!targetTok) return;
 
       const tx = banner.x + targetTok.localX;
       const ty = banner.y + targetTok.localY;
       const tCx = tx + targetTok.w * 0.5;
       const tCy = ty + targetTok.h * 0.5;
-      const tagColor = this.getPosTagColor(targetTag);
+      const tagColor = targetTok.isKeyword ? '#D97706' : this.getPosTagColor('VERB');
 
       const tapCycle = (core.totalTime % 1.05) / 1.05;
       const pressAmt = tapCycle < 0.35 ? Math.sin((tapCycle / 0.35) * Math.PI) : 0;
@@ -3963,11 +4742,11 @@ export class CanvasRenderer {
         targetTok.h + 5 * scale,
         8 * scale,
         tagColor,
-        2.3
+        2.4
       );
 
       // Expanding tap ripple ring
-      ctx.globalAlpha = Math.max(0, 1 - ringProgress) * 0.75;
+      ctx.globalAlpha = Math.max(0, 1 - ringProgress) * 0.78;
       ctx.strokeStyle = tagColor;
       ctx.lineWidth = 2.2 * scale;
       ctx.beginPath();
@@ -3985,6 +4764,49 @@ export class CanvasRenderer {
       );
       ctx.restore();
     }
+  }
+
+  private getTutorialNextTarget(
+    core: GameCore
+  ):
+    | { kind: 'remove_slot'; slotIndex: number; color: string }
+    | { kind: 'speaker_btn'; index: number; color: string }
+    | { kind: 'arena_verb'; preferGold: boolean }
+    | null {
+    const step = core.tutorialStep;
+    if (step !== 2 && step !== 5) return null;
+
+    // Highest priority: if a conflicting or redundant tile blocks combo completion, guide player to delete it first!
+    const removeSlotIdx = core.getTutorialSlotToRemove();
+    if (removeSlotIdx >= 0) {
+      return { kind: 'remove_slot', slotIndex: removeSlotIdx, color: '#DC2626' };
+    }
+    if (core.isTutorialSlotCapacityBlocked()) {
+      return null;
+    }
+
+    const activeTiles: SlotTile[] = [
+      ...core.sentenceSlots.filter((t): t is SlotTile => t !== null),
+      ...core.flyingTiles.map((f) => f.tileData),
+    ];
+    const desiredSide = step === 2 ? 'boss' : 'self';
+    const hasDesiredSide = activeTiles.some((t) => t.speakerSide === desiredSide);
+    if (!hasDesiredSide) {
+      return step === 2
+        ? { kind: 'speaker_btn', index: 1, color: '#E11D48' }
+        : { kind: 'speaker_btn', index: 0, color: '#0284C7' };
+    }
+    const hasPureVerb = activeTiles.some(
+      (t) => t.posTag === 'VERB' && t.speakerSide !== 'boss' && t.speakerSide !== 'self'
+    );
+    if (!hasPureVerb) {
+      return { kind: 'arena_verb', preferGold: true };
+    }
+    const hasPunct = activeTiles.some((t) => t.posTag === 'PUNCT');
+    if (!hasPunct) {
+      return { kind: 'speaker_btn', index: 3, color: '#D97706' };
+    }
+    return null;
   }
 
   private drawTutorialPointerHand(
@@ -4053,15 +4875,19 @@ export class CanvasRenderer {
       scale,
     } = core.layout;
 
+    // Warm tactile stationery ledger background with subtle paper grain
     const grad = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-    grad.addColorStop(0, '#F3ECE0');
-    grad.addColorStop(1, '#E8DFCE');
+    grad.addColorStop(0, '#F5EFE3');
+    grad.addColorStop(1, '#E8DEC9');
     ctx.fillStyle = grad;
     ctx.fillRect(r.x, r.y, r.w, r.h);
+    this.drawKraftGrain(ctx, r.x, r.y, r.w, r.h, 91, scale);
 
-    // Top desk ledge divider
-    ctx.strokeStyle = '#9E825B';
-    ctx.lineWidth = 2;
+    // Subtle desk ledge bevel dividing cutting mat and lower control deck
+    ctx.fillStyle = 'rgba(255, 253, 247, 0.65)';
+    ctx.fillRect(r.x, r.y + 1.5, r.w, 1.5);
+    ctx.strokeStyle = '#8C704E';
+    ctx.lineWidth = 1.65;
     ctx.beginPath();
     ctx.moveTo(r.x, r.y);
     ctx.lineTo(r.x + r.w, r.y);
@@ -4071,16 +4897,21 @@ export class CanvasRenderer {
     this.drawEnduranceHud(ctx, core);
     this.drawRebelEnergyBar(ctx, core);
 
-    // 2. Live Combo & Weakness Feedback Strip (clear breathing gap above tray)
-    const stripY = enduranceRect.y + enduranceRect.h + Math.round(4 * scale);
-    const stripH = Math.max(15, sentenceFrameRect.y - stripY - Math.round(4 * scale));
+    // 2. Live Combo & Weakness Feedback Memo Ribbon (quiet when idle, lights up when formed/weakness matched)
+    const speakerEnabled = core.isSpeakerSideEnabled();
+    const speakerRects = speakerEnabled ? core.layout.speakerTileRects : [];
+    const stripY = enduranceRect.y + enduranceRect.h + Math.round(4.5 * scale);
+    const stripBottomAnchor =
+      speakerRects && speakerRects.length > 0 ? speakerRects[0].y : sentenceFrameRect.y;
+    const stripH = Math.max(15, stripBottomAnchor - stripY - Math.round(4.5 * scale));
     const combo = core.activeComboMatch;
     const filled = core.sentenceSlots.filter((t): t is SlotTile => t !== null);
     const weakHint = getWeaknessProgressHint(
       core.bossWeaknessKind,
       combo,
       filled,
-      core.bossWeaknessRevealed
+      core.bossWeaknessRevealed,
+      speakerEnabled
     );
     const resHint =
       core.syntaxRuleMode === 'hard_all' && core.tutorialStep === 0
@@ -4088,96 +4919,329 @@ export class CanvasRenderer {
         : null;
 
     const isFormed = Boolean(combo && combo.kind !== 'normal_counter');
+    const isMirrorCombo = combo?.kind === 'mirror_reversal';
+    const isSelfHealCombo = combo?.kind === 'self_abasement';
+    const isActiveRibbon = weakHint.hit || isFormed;
     const pillBg = weakHint.hit
-      ? '#DCFCE7'
+      ? '#E6F9EE'
+      : isMirrorCombo
+      ? '#FFF0F2'
+      : isSelfHealCombo
+      ? '#EDF8FF'
       : isFormed
-      ? '#FEF3C7'
-      : '#FBF8F1';
-    const pillBorder = weakHint.hit ? '#059669' : isFormed ? '#D97706' : '#C7B498';
+      ? '#FEF6DC'
+      : 'rgba(252, 248, 239, 0.78)';
+    const pillBorder = weakHint.hit
+      ? '#10B981'
+      : isMirrorCombo
+      ? '#E11D48'
+      : isSelfHealCombo
+      ? '#0284C7'
+      : isFormed
+      ? '#D97706'
+      : 'rgba(181, 155, 118, 0.42)';
+    const stripeCol = weakHint.hit
+      ? '#059669'
+      : isMirrorCombo
+      ? '#E11D48'
+      : isSelfHealCombo
+      ? '#0284C7'
+      : isFormed
+      ? '#D97706'
+      : '#C2AA86';
     const pillRect: Rect = {
       x: sentenceFrameRect.x,
       y: stripY,
       w: sentenceFrameRect.w,
       h: stripH,
     };
-    this.fillRoundRect(ctx, pillRect.x, pillRect.y, pillRect.w, pillRect.h, 6 * scale, pillBg);
-    this.strokeRoundRect(ctx, pillRect.x, pillRect.y, pillRect.w, pillRect.h, 6 * scale, pillBorder, 1.2);
+    this.fillRoundRect(ctx, pillRect.x, pillRect.y, pillRect.w, pillRect.h, 5.5 * scale, pillBg);
+    this.strokeRoundRect(ctx, pillRect.x, pillRect.y, pillRect.w, pillRect.h, 5.5 * scale, pillBorder, isActiveRibbon ? 1.25 : 0.9);
 
-    const midY = pillRect.y + pillRect.h * 0.5 + 0.5;
-    // Small status dot on left of feedback strip
-    ctx.beginPath();
-    ctx.arc(pillRect.x + 9 * scale, midY - 0.5, 2.5 * scale, 0, Math.PI * 2);
-    ctx.fillStyle = weakHint.hit ? '#059669' : isFormed ? '#D97706' : '#B99E78';
-    ctx.fill();
+    // Tactile left bookmark stripe inside memo ribbon
+    this.fillRoundRect(
+      ctx,
+      pillRect.x + 1.5 * scale,
+      pillRect.y + 2.5 * scale,
+      3 * scale,
+      Math.max(6, pillRect.h - 5 * scale),
+      1.5 * scale,
+      stripeCol
+    );
 
-    ctx.font = `800 ${this.fs(10.5, scale, 10)}px ${FONT_STACK}`;
+    const midY = pillRect.y + pillRect.h * 0.5 + 0.4;
+    ctx.font = `${isActiveRibbon ? '800' : '700'} ${this.fs(10.2, scale, 9.2)}px ${FONT_STACK}`;
     ctx.textBaseline = 'middle';
     if (isFormed && combo) {
       ctx.textAlign = 'left';
-      ctx.fillStyle = weakHint.hit ? '#047857' : '#B45309';
+      ctx.fillStyle = weakHint.hit
+        ? '#047857'
+        : isMirrorCombo
+        ? '#BE123C'
+        : isSelfHealCombo
+        ? '#0369A1'
+        : '#B45309';
       const leftLabel = core.activeResonanceLabels.length > 0
         ? `${combo.title} + ${core.activeResonanceLabels[0]}`
         : `${combo.title} · ${combo.effectLabel}`;
-      ctx.fillText(this.truncateText(ctx, leftLabel, pillRect.w * 0.6), pillRect.x + 16 * scale, midY);
+      ctx.fillText(this.truncateText(ctx, leftLabel, pillRect.w * 0.63), pillRect.x + 10 * scale, midY);
 
       ctx.textAlign = 'right';
-      ctx.fillStyle = weakHint.hit ? '#059669' : '#78716C';
+      ctx.fillStyle = weakHint.hit ? '#059669' : '#786552';
       const rightTxt = resHint ?? weakHint.hint;
-      ctx.fillText(this.truncateText(ctx, rightTxt, pillRect.w * 0.34), pillRect.x + pillRect.w - 8 * scale, midY);
+      ctx.fillText(this.truncateText(ctx, rightTxt, pillRect.w * 0.32), pillRect.x + pillRect.w - 7 * scale, midY);
     } else {
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#5C4328';
-      const guideStr = combo ? combo.effectLabel : '点选字词装入句槽（主+动+标 = 正装怼人）';
-      ctx.fillText(this.truncateText(ctx, guideStr, pillRect.w * 0.64), pillRect.x + 16 * scale, midY);
+      ctx.fillStyle = '#6B533B';
+      const speakerHint = speakerEnabled
+        ? getSpeakerSidePreviewHint(core.sentenceSlots, core.syntaxRuleMode)
+        : null;
+      const guideStr = speakerHint ?? (combo ? combo.effectLabel : '点【老板/我】定矛头 + 句子【动】字 +【？/！】成句');
+      ctx.fillText(this.truncateText(ctx, guideStr, pillRect.w * 0.64), pillRect.x + 10 * scale, midY);
 
       ctx.textAlign = 'right';
-      ctx.fillStyle = weakHint.hit ? '#059669' : '#B45309';
-      ctx.fillText(this.truncateText(ctx, weakHint.hint, pillRect.w * 0.3), pillRect.x + pillRect.w - 8 * scale, midY);
+      const wkPal = this.getWeaknessPalette(core.bossWeaknessKind);
+      ctx.fillStyle = weakHint.hit ? '#059669' : core.bossWeaknessRevealed ? wkPal.ink : '#9E7D54';
+      ctx.fillText(this.truncateText(ctx, weakHint.hint, pillRect.w * 0.31), pillRect.x + pillRect.w - 7 * scale, midY);
     }
 
-    // 2.5 Permanent Retort Spearhead Ammo Tray (我、老板、？、！)
-    const speakerRects = core.layout.speakerTileRects;
-    if (speakerRects && speakerRects.length > 0) {
+    // 2.5 Permanent Retort Spearhead Ammo Tray (我 / 老板 / ？ / ！) — keycap lip tucked cleanly inside sr.h!
+    if (speakerEnabled && speakerRects && speakerRects.length > 0) {
+      const loadedSide = filled.find((t) => t.speakerSide === 'self' || t.speakerSide === 'boss')?.speakerSide ?? null;
+      const hasPureVerbLoaded = filled.some(
+        (t) => t.posTag === 'VERB' && t.speakerSide !== 'boss' && t.speakerSide !== 'self'
+      );
+      const hasToneLoaded = filled.some((t) => t.posTag === 'PUNCT');
+      const needsToneNudge = core.state === 'PLAYING' && loadedSide !== null && hasPureVerbLoaded && !hasToneLoaded;
+      const lowHpNudgeSelf =
+        core.state === 'PLAYING' &&
+        core.maxEndurance > 0 &&
+        core.endurance / core.maxEndurance <= 0.4 &&
+        loadedSide !== 'self';
+
       for (let i = 0; i < speakerRects.length && i < SPEAKER_SIDE_TILES.length; i++) {
         const sr = speakerRects[i];
         const tileInfo = SPEAKER_SIDE_TILES[i];
-        this.fillRoundRect(ctx, sr.x, sr.y + 1, sr.w, sr.h, 5 * scale, 'rgba(124, 92, 56, 0.16)');
-        this.fillRoundRect(ctx, sr.x, sr.y, sr.w, sr.h, 5 * scale, '#FFFDF9');
-        this.strokeRoundRect(
-          ctx,
-          sr.x,
-          sr.y,
-          sr.w,
-          sr.h,
-          5 * scale,
-          tileInfo.speakerSide === 'self' ? '#0EA5E9' : tileInfo.speakerSide === 'boss' ? '#F43F5E' : '#C7B498',
-          1.4
-        );
+        const btnId = `btn_speaker_${i}`;
+        this.pushButton(core, btnId, sr, () => core.tapSpeakerSideTile(tileInfo));
 
-        ctx.font = `800 ${this.fs(11, scale, 10)}px ${FONT_STACK}`;
+        const pressed = this.isPressed(core, btnId);
+        const lipH = Math.round(2.2 * scale);
+        const faceH = Math.max(18, sr.h - lipH);
+        const yOff = pressed ? lipH * 0.75 : 0;
+        const isSelf = tileInfo.speakerSide === 'self';
+        const isBoss = tileInfo.speakerSide === 'boss';
+        const isQuestion = tileInfo.text === '？';
+        const isLoaded = (isSelf && loadedSide === 'self') || (isBoss && loadedSide === 'boss');
+        const rad = 6.5 * scale;
+
+        ctx.save();
+
+        const lipColor = isSelf
+          ? '#0284C7'
+          : isBoss
+          ? '#BE123C'
+          : isQuestion
+          ? '#8B5CF6'
+          : '#D97706';
+        const fillColor = isLoaded
+          ? isSelf
+            ? '#CBEBFB'
+            : '#FFD3DA'
+          : isSelf
+          ? '#F2FAFF'
+          : isBoss
+          ? '#FFF3F5'
+          : '#FFFDF8';
+        const borderColor = isSelf
+          ? '#0284C7'
+          : isBoss
+          ? '#E11D48'
+          : isQuestion
+          ? '#8B5CF6'
+          : '#D97706';
+
+        // Low-HP pulsing rescue glow on 「我」 OR tone-completion nudge on 「？/！」
+        if (isSelf && lowHpNudgeSelf) {
+          const pulse = 0.5 + 0.5 * Math.sin(core.totalTime * 7);
+          this.strokeRoundRect(
+            ctx,
+            sr.x - 1.8 * scale,
+            sr.y - 1.8 * scale,
+            sr.w + 3.6 * scale,
+            sr.h + 3.6 * scale,
+            rad + 1.8 * scale,
+            `rgba(2, 132, 199, ${0.36 + 0.44 * pulse})`,
+            2.0
+          );
+        } else if (needsToneNudge && tileInfo.isPunct) {
+          const pulse = 0.5 + 0.5 * Math.sin(core.totalTime * 7.5 + i);
+          this.strokeRoundRect(
+            ctx,
+            sr.x - 1.6 * scale,
+            sr.y - 1.6 * scale,
+            sr.w + 3.2 * scale,
+            sr.h + 3.2 * scale,
+            rad + 1.6 * scale,
+            isQuestion
+              ? `rgba(139, 92, 246, ${0.35 + 0.45 * pulse})`
+              : `rgba(217, 119, 6, ${0.35 + 0.45 * pulse})`,
+            1.85
+          );
+        }
+
+        // Tactile keycap 3D lip contained within sr.h + subtle paper drop shadow
+        ctx.save();
+        ctx.shadowColor = 'rgba(74, 53, 32, 0.12)';
+        ctx.shadowBlur = 4 * scale;
+        ctx.shadowOffsetY = 1.5 * scale;
+        this.fillRoundRect(ctx, sr.x, sr.y + lipH, sr.w, faceH, rad, lipColor);
+        ctx.restore();
+
+        this.fillRoundRect(ctx, sr.x, sr.y + yOff, sr.w, faceH, rad, fillColor);
+        // Subtle top paper specular rim inside keycap face
+        ctx.save();
+        this.roundRectPath(ctx, sr.x, sr.y + yOff, sr.w, faceH, rad);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.fillRect(sr.x, sr.y + yOff + 0.5, sr.w, 1.5);
+        ctx.restore();
+
+        this.strokeRoundRect(ctx, sr.x, sr.y + yOff, sr.w, faceH, rad, borderColor, isLoaded ? 1.95 : 1.3);
+
+        const cy = sr.y + yOff + faceH * 0.5 + 0.3;
+        // Left-side crisp word + right-side non-overlapping tactical tag
+        const wordX = sr.x + sr.w * (tileInfo.text.length >= 2 ? 0.34 : 0.31);
+        ctx.font = `900 ${this.fs(tileInfo.text.length >= 2 ? 11.8 : 13.5, scale, 10.2)}px ${FONT_STACK}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = tileInfo.speakerSide === 'self' ? '#0369A1' : tileInfo.speakerSide === 'boss' ? '#BE123C' : COLORS.inkDark;
-        ctx.fillText(tileInfo.text, sr.x + sr.w * 0.5, sr.y + sr.h * 0.5);
+        ctx.fillStyle = isSelf ? '#0369A1' : isBoss ? '#BE123C' : isQuestion ? '#6D28D9' : '#B45309';
+        ctx.fillText(tileInfo.text, wordX, cy);
 
-        ctx.font = `700 ${this.fs(7.5, scale, 7)}px ${FONT_STACK}`;
-        ctx.fillStyle = tileInfo.speakerSide === 'self' ? '#0284C7' : tileInfo.speakerSide === 'boss' ? '#E11D48' : '#78716C';
-        ctx.textAlign = 'right';
-        ctx.fillText(tileInfo.speakerSide === 'self' ? '自我' : tileInfo.speakerSide === 'boss' ? '矛头' : '标点', sr.x + sr.w - 3 * scale, sr.y + sr.h * 0.5);
+        // Compact faction/role micro-pill on right half (zero overlap with main word)
+        const roleLabel = isSelf
+          ? isLoaded
+            ? '已选'
+            : '苟住'
+          : isBoss
+          ? isLoaded
+            ? '已选'
+            : '反杀'
+          : isQuestion
+          ? '打断'
+          : '破盾';
+        const tagW = Math.min(sr.w * 0.43, 30 * scale);
+        const tagH = Math.max(12 * scale, faceH - 8 * scale);
+        const tagX = sr.x + sr.w - tagW - 3.5 * scale;
+        const tagY = sr.y + yOff + (faceH - tagH) * 0.5;
+        const tagBg = isSelf
+          ? isLoaded
+            ? '#0284C7'
+            : '#DFF2FE'
+          : isBoss
+          ? isLoaded
+            ? '#E11D48'
+            : '#FFE4E8'
+          : isQuestion
+          ? '#F3E8FF'
+          : '#FEF3C7';
+        this.fillRoundRect(ctx, tagX, tagY, tagW, tagH, 3.5 * scale, tagBg);
+        ctx.font = `800 ${this.fs(8.1, scale, 7.4)}px ${FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isLoaded
+          ? '#FFFFFF'
+          : isSelf
+          ? '#0369A1'
+          : isBoss
+          ? '#BE123C'
+          : isQuestion
+          ? '#6D28D9'
+          : '#B45309';
+        ctx.fillText(roleLabel, tagX + tagW * 0.5, tagY + tagH * 0.5 + 0.3);
+
+        ctx.restore();
+      }
+
+      // Unclipped tutorial pointer hand & ripple ring on target Spearhead / Tone button (Steps 2 & 5)
+      if (core.state === 'PLAYING' && core.isTutorialMatch) {
+        const nextTutTarget = this.getTutorialNextTarget(core);
+        if (nextTutTarget?.kind === 'speaker_btn') {
+          const sr = speakerRects[nextTutTarget.index];
+          if (sr) {
+            const tapCycle = (core.totalTime % 1.0) / 1.0;
+            const pressAmt = tapCycle < 0.36 ? Math.sin((tapCycle / 0.36) * Math.PI) : 0;
+            const pulse = 0.5 + 0.5 * Math.sin(core.totalTime * 8);
+            const tCx = sr.x + sr.w * 0.5;
+            const tCy = sr.y + sr.h * 0.5;
+            ctx.save();
+            this.strokeRoundRect(
+              ctx,
+              sr.x - 2.5 * scale,
+              sr.y - 2.5 * scale,
+              sr.w + 5 * scale,
+              sr.h + 5 * scale,
+              Math.round(9 * scale),
+              nextTutTarget.color,
+              2.2 + 0.7 * pulse
+            );
+            ctx.globalAlpha = Math.max(0, 1 - tapCycle) * 0.72;
+            ctx.strokeStyle = nextTutTarget.color;
+            ctx.lineWidth = 2.1 * scale;
+            ctx.beginPath();
+            ctx.arc(tCx, tCy, (9 + 16 * tapCycle) * scale, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+            this.drawTutorialPointerHand(
+              ctx,
+              sr.x + sr.w * 0.64,
+              sr.y + sr.h * 0.56 + (1 - pressAmt) * 5 * scale,
+              scale,
+              -0.16,
+              pressAmt
+            );
+            ctx.restore();
+          }
+        } else if (core.tutorialStep === 1 && speakerRects[1]) {
+          // Subtle warm breath ring on 「老板·反杀」 during Step 1 for eager players
+          const sr = speakerRects[1];
+          const pulse = 0.5 + 0.5 * Math.sin(core.totalTime * 5.5);
+          ctx.save();
+          ctx.setLineDash([4 * scale, 3 * scale]);
+          this.strokeRoundRect(
+            ctx,
+            sr.x - 2 * scale,
+            sr.y - 2 * scale,
+            sr.w + 4 * scale,
+            sr.h + 4 * scale,
+            Math.round(8.5 * scale),
+            `rgba(225, 29, 72, ${0.32 + 0.4 * pulse})`,
+            1.6
+          );
+          ctx.restore();
+        }
       }
     }
 
-    // 3. Recessed Kraft Counter-Sentence Tray Frame + Slots
+    // 3. Recessed Kraft Counter-Sentence Pocket Frame + Slots
     const trayRad = Math.round(11 * scale);
-    this.fillRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y + 2, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, 'rgba(124, 92, 56, 0.14)');
-    this.fillRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, '#E6D9C2');
+    // Subtle outer paper rim highlight below pocket
+    this.fillRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y + 1.5, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, 'rgba(255, 253, 247, 0.55)');
+    const trayGrad = ctx.createLinearGradient(0, sentenceFrameRect.y, 0, sentenceFrameRect.y + sentenceFrameRect.h);
+    trayGrad.addColorStop(0, '#E2D3B8');
+    trayGrad.addColorStop(1, '#EAE0CB');
+    this.fillRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, trayGrad);
     ctx.save();
     this.roundRectPath(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad);
     ctx.clip();
-    ctx.fillStyle = 'rgba(74, 53, 32, 0.07)';
-    ctx.fillRect(sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, 4 * scale);
+    // Soft recessed top inner shadow inside stationery pocket
+    const pocketShadow = ctx.createLinearGradient(0, sentenceFrameRect.y, 0, sentenceFrameRect.y + 6 * scale);
+    pocketShadow.addColorStop(0, 'rgba(74, 53, 32, 0.14)');
+    pocketShadow.addColorStop(1, 'rgba(74, 53, 32, 0)');
+    ctx.fillStyle = pocketShadow;
+    ctx.fillRect(sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, 6 * scale);
     ctx.restore();
-    this.strokeRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, '#B59972', 1.6);
+    this.strokeRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, '#B59A73', 1.45);
 
     for (let i = 0; i < sentenceSlotRects.length; i++) {
       this.drawSentenceSlot(ctx, core, i, sentenceSlotRects[i]);
@@ -4186,15 +5250,82 @@ export class CanvasRenderer {
         const rB = sentenceSlotRects[i + 1];
         const px = (rA.x + rA.w + rB.x) * 0.5;
         const py = rA.y + rA.h * 0.5;
-        ctx.font = `900 ${this.fs(12, scale, 11)}px ${FONT_STACK}`;
-        ctx.fillStyle = '#9E825B';
+        ctx.font = `900 ${this.fs(11, scale, 10)}px ${FONT_STACK}`;
+        ctx.fillStyle = i < 2 ? '#8E7352' : 'rgba(142, 115, 82, 0.55)';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('+', px, py);
       }
     }
 
-    // 4. Hero Fire Button
+    // Unclipped tutorial delete-slot pointer hand + pulsing red badge when an early/wrong tile blocks the 3-slot combo
+    if (core.state === 'PLAYING' && core.isTutorialMatch) {
+      const nextTutTarget = this.getTutorialNextTarget(core);
+      if (nextTutTarget?.kind === 'remove_slot') {
+        const sr = sentenceSlotRects[nextTutTarget.slotIndex];
+        if (sr) {
+          const tapCycle = (core.totalTime % 1.0) / 1.0;
+          const pressAmt = tapCycle < 0.36 ? Math.sin((tapCycle / 0.36) * Math.PI) : 0;
+          const pulse = 0.5 + 0.5 * Math.sin(core.totalTime * 9);
+          const tCx = sr.x + sr.w * 0.5;
+          const tCy = sr.y + sr.h * 0.5;
+          ctx.save();
+          // Pulsing crimson frame around the slot to delete
+          this.strokeRoundRect(
+            ctx,
+            sr.x - 2.5 * scale,
+            sr.y - 2.5 * scale,
+            sr.w + 5 * scale,
+            sr.h + 5 * scale,
+            Math.round(9 * scale),
+            '#DC2626',
+            2.3 + 0.8 * pulse
+          );
+          // Expanding crimson tap ripple
+          ctx.globalAlpha = Math.max(0, 1 - tapCycle) * 0.78;
+          ctx.strokeStyle = '#DC2626';
+          ctx.lineWidth = 2.2 * scale;
+          ctx.beginPath();
+          ctx.arc(tCx, tCy, (9 + 18 * tapCycle) * scale, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Top-pinned "点此删" badge pill
+          ctx.globalAlpha = 1;
+          const badgeW = Math.round(44 * scale);
+          const badgeH = Math.round(16 * scale);
+          const badgeX = Math.round(tCx - badgeW * 0.5);
+          const badgeY = Math.round(sr.y - badgeH - 5 * scale - pulse * 1.6 * scale);
+          this.fillRoundRect(ctx, badgeX, badgeY, badgeW, badgeH, 5 * scale, '#DC2626');
+          this.strokeRoundRect(ctx, badgeX, badgeY, badgeW, badgeH, 5 * scale, '#FFFFFF', 1.2);
+          // Downward pointer caret
+          ctx.beginPath();
+          ctx.moveTo(tCx - 3.5 * scale, badgeY + badgeH - 0.5);
+          ctx.lineTo(tCx + 3.5 * scale, badgeY + badgeH - 0.5);
+          ctx.lineTo(tCx, badgeY + badgeH + 4 * scale);
+          ctx.closePath();
+          ctx.fillStyle = '#DC2626';
+          ctx.fill();
+          ctx.font = `900 ${this.fs(9.2, scale, 8.4)}px ${FONT_STACK}`;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('点此删', tCx, badgeY + badgeH * 0.5 + 0.3);
+
+          // Animated bobbing pointer hand
+          this.drawTutorialPointerHand(
+            ctx,
+            sr.x + sr.w * 0.66,
+            sr.y + sr.h * 0.62 + (1 - pressAmt) * 5 * scale,
+            scale,
+            -0.18,
+            pressAmt
+          );
+          ctx.restore();
+        }
+      }
+    }
+
+    // 4. Hero Fire Button (3-tier contrast: Quiet Disabled -> Warm Unformed -> High-Impact Formed CTA)
     this.drawFireButton(ctx, core);
 
     // 5. Bottom Rule Strip
@@ -4202,16 +5333,18 @@ export class CanvasRenderer {
   }
 
   private drawEnduranceHud(ctx: CanvasRenderingContext2D, core: GameCore): void {
-    const { enduranceRect: r, scale } = core.layout;
-    const rad = Math.round(7.5 * scale);
-    this.fillRoundRect(ctx, r.x, r.y, r.w, r.h, rad, '#FBF8F1');
-    this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, core.enduranceHitFlash > 0.2 ? '#DC2626' : '#C7B498', 1.4);
+    const { enduranceRect: rawR, scale } = core.layout;
+    // Slight 1px vertical inset creates crisp breathing air without touching layout rects
+    const r: Rect = { x: rawR.x, y: rawR.y + 0.5, w: rawR.w, h: Math.max(16, rawR.h - 1) };
+    const rad = Math.round(7 * scale);
+    this.fillRoundRect(ctx, r.x, r.y, r.w, r.h, rad, '#FCF8F0');
+    this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, core.enduranceHitFlash > 0.2 ? '#DC2626' : '#C8B496', 1.25);
 
-    const innerX = r.x + 3.5 * scale;
-    const innerY = r.y + 3 * scale;
-    const innerW = r.w - 7 * scale;
-    const innerH = r.h - 6 * scale;
-    this.fillRoundRect(ctx, innerX, innerY, innerW, innerH, 4.5 * scale, '#EFE6D5');
+    const innerX = r.x + 3 * scale;
+    const innerY = r.y + 2.5 * scale;
+    const innerW = r.w - 6 * scale;
+    const innerH = r.h - 5 * scale;
+    this.fillRoundRect(ctx, innerX, innerY, innerW, innerH, 4.5 * scale, '#EEE5D4');
 
     const maxEnd = Math.max(1, core.maxEndurance);
     const frac = Math.max(0, Math.min(1, core.endurance / maxEnd));
@@ -4221,53 +5354,69 @@ export class CanvasRenderer {
       this.fillRoundRect(ctx, innerX, innerY, innerW * trailFrac, innerH, 4.5 * scale, '#FECACA');
     }
     if (frac > 0) {
-      const fillColor = frac > 0.55 ? '#059669' : frac > 0.28 ? '#D97706' : '#DC2626';
-      this.fillRoundRect(ctx, innerX, innerY, Math.max(innerH, innerW * frac), innerH, 4.5 * scale, fillColor);
+      const fillW = Math.max(innerH, innerW * frac);
+      const fillColor = frac > 0.55 ? '#10B981' : frac > 0.28 ? '#F59E0B' : '#EF4444';
+      this.fillRoundRect(ctx, innerX, innerY, fillW, innerH, 4.5 * scale, fillColor);
+      // Soft top gloss inside meter bar
+      ctx.save();
+      this.roundRectPath(ctx, innerX, innerY, fillW, innerH, 4.5 * scale);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+      ctx.fillRect(innerX, innerY, fillW, innerH * 0.42);
+      ctx.restore();
     }
 
-    ctx.font = `800 ${this.fs(10.5, scale, 10)}px ${FONT_STACK}`;
+    ctx.font = `800 ${this.fs(10.2, scale, 9.5)}px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const textStr = `忍耐 ${Math.ceil(core.endurance)}/${core.maxEndurance}`;
-    ctx.fillStyle = frac > 0.45 ? '#FFFFFF' : COLORS.inkDark;
+    ctx.fillStyle = frac > 0.45 ? '#FFFFFF' : '#4A3520';
     if (frac > 0.45) {
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
-      ctx.lineWidth = 2;
-      ctx.strokeText(textStr, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.36)';
+      ctx.lineWidth = 1.9;
+      ctx.strokeText(textStr, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.4);
     }
-    ctx.fillText(textStr, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
+    ctx.fillText(textStr, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.4);
   }
 
   private drawRebelEnergyBar(ctx: CanvasRenderingContext2D, core: GameCore): void {
-    const { energyRect: r, scale } = core.layout;
-    const rad = Math.round(7.5 * scale);
+    const { energyRect: rawR, scale } = core.layout;
+    const r: Rect = { x: rawR.x, y: rawR.y + 0.5, w: rawR.w, h: Math.max(16, rawR.h - 1) };
+    const rad = Math.round(7 * scale);
     const inOverdrive = core.overdriveTimer > 0;
 
-    this.fillRoundRect(ctx, r.x, r.y, r.w, r.h, rad, '#FBF8F1');
-    this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, inOverdrive ? '#D97706' : '#C7B498', 1.4);
+    this.fillRoundRect(ctx, r.x, r.y, r.w, r.h, rad, '#FCF8F0');
+    this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, inOverdrive ? '#D97706' : '#C8B496', 1.25);
 
-    const innerX = r.x + 3.5 * scale;
-    const innerY = r.y + 3 * scale;
-    const innerW = r.w - 7 * scale;
-    const innerH = r.h - 6 * scale;
-    this.fillRoundRect(ctx, innerX, innerY, innerW, innerH, 4.5 * scale, '#EFE6D5');
+    const innerX = r.x + 3 * scale;
+    const innerY = r.y + 2.5 * scale;
+    const innerW = r.w - 6 * scale;
+    const innerH = r.h - 5 * scale;
+    this.fillRoundRect(ctx, innerX, innerY, innerW, innerH, 4.5 * scale, '#EEE5D4');
 
     const frac = Math.max(0, Math.min(1, core.rebelEnergy / 100));
     if (frac > 0) {
+      const fillW = Math.max(innerH, innerW * frac);
       const grad = ctx.createLinearGradient(innerX, 0, innerX + innerW, 0);
-      grad.addColorStop(0, '#EAB308');
+      grad.addColorStop(0, '#FACC15');
       grad.addColorStop(1, '#F59E0B');
-      this.fillRoundRect(ctx, innerX, innerY, Math.max(innerH, innerW * frac), innerH, 4.5 * scale, grad);
+      this.fillRoundRect(ctx, innerX, innerY, fillW, innerH, 4.5 * scale, grad);
+      ctx.save();
+      this.roundRectPath(ctx, innerX, innerY, fillW, innerH, 4.5 * scale);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.fillRect(innerX, innerY, fillW, innerH * 0.42);
+      ctx.restore();
     }
 
     const txt = inOverdrive
       ? `摸鱼爆发 ${core.overdriveTimer.toFixed(1)}s`
       : `反骨 ${Math.floor(core.rebelEnergy)}%`;
-    ctx.font = `800 ${this.fs(10.5, scale, 10)}px ${FONT_STACK}`;
+    ctx.font = `800 ${this.fs(10.2, scale, 9.5)}px ${FONT_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = frac > 0.55 ? '#451A03' : '#5C4328';
-    ctx.fillText(txt, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
+    ctx.fillStyle = frac > 0.55 ? '#451A03' : '#6B5238';
+    ctx.fillText(txt, r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.4);
   }
 
   private drawSentenceSlot(
@@ -4285,9 +5434,9 @@ export class CanvasRenderer {
       const shake = core.lockedSlotShakeTimer > 0 ? Math.sin(core.totalTime * 60) * 3 * scale : 0;
       const lr: Rect = { ...r, x: r.x + shake };
       this.fillRoundRect(ctx, lr.x, lr.y, lr.w, lr.h, rad, '#FDF2F4');
-      this.strokeRoundRect(ctx, lr.x, lr.y, lr.w, lr.h, rad, '#DC2626', 1.6);
-      this.drawPadlockIcon(ctx, lr.x + lr.w * 0.5, lr.y + lr.h * 0.42, 16 * scale, '#DC2626');
-      ctx.font = `800 ${this.fs(9.5, scale, 9)}px ${FONT_STACK}`;
+      this.strokeRoundRect(ctx, lr.x, lr.y, lr.w, lr.h, rad, '#DC2626', 1.5);
+      this.drawPadlockIcon(ctx, lr.x + lr.w * 0.5, lr.y + lr.h * 0.42, 15 * scale, '#DC2626');
+      ctx.font = `800 ${this.fs(9.2, scale, 8.6)}px ${FONT_STACK}`;
       ctx.fillStyle = '#DC2626';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -4296,10 +5445,19 @@ export class CanvasRenderer {
     }
 
     if (!tile) {
-      this.fillRoundRect(ctx, r.x, r.y, r.w, r.h, rad, '#FBF7EE');
-      // Subtle POS-tinted dashed slot guide so players read slot roles immediately
-      const slotBorderCols = ['#93C5FD', '#FCD34D', '#C4B5FD', '#D5C7B2', '#D5C7B2'];
-      const slotTextCols = ['#0284C7', '#B45309', '#7C3AED', '#9A8870', '#9A8870'];
+      const isBonusSlot = index >= 3;
+      this.fillRoundRect(
+        ctx,
+        r.x,
+        r.y,
+        r.w,
+        r.h,
+        rad,
+        isBonusSlot ? 'rgba(251, 247, 238, 0.56)' : '#FBF7EE'
+      );
+      // Clear 3+2 visual hierarchy: Core slots (0-2) have crisp POS-tinted guides; Bonus slots (3-4) stay softer
+      const slotBorderCols = ['#7DD3FC', '#FBBF24', '#C4B5FD', '#D4C5AE', '#D4C5AE'];
+      const slotTextCols = ['#0284C7', '#B45309', '#7C3AED', '#A3927B', '#A3927B'];
       const activeTutNextSlot =
         core.state === 'PLAYING' &&
         core.isTutorialMatch &&
@@ -4309,7 +5467,7 @@ export class CanvasRenderer {
         !core.flyingTiles.some((f) => f.targetSlotIndex === index);
 
       ctx.save();
-      ctx.setLineDash([3 * scale, 2.5 * scale]);
+      ctx.setLineDash(isBonusSlot ? [2.5 * scale, 3 * scale] : [3.2 * scale, 2.5 * scale]);
       this.strokeRoundRect(
         ctx,
         r.x + 1,
@@ -4317,25 +5475,30 @@ export class CanvasRenderer {
         r.w - 2,
         r.h - 2,
         rad - 1,
-        activeTutNextSlot ? (slotTextCols[index] ?? '#0284C7') : (slotBorderCols[index] ?? '#D5C7B2'),
-        activeTutNextSlot ? 2.2 : 1.35
+        activeTutNextSlot ? (slotTextCols[index] ?? '#0284C7') : (slotBorderCols[index] ?? '#D4C5AE'),
+        activeTutNextSlot ? 2.1 : isBonusSlot ? 1.1 : 1.35
       );
       ctx.restore();
 
-      const hints = ['主', '动', '标', '加成', '加成'];
-      ctx.font = `800 ${this.fs(11, scale, 10)}px ${FONT_STACK}`;
-      ctx.fillStyle = slotTextCols[index] ?? '#9A8870';
+      const useSpearheadEmptyHints = core.isSpeakerSideEnabled();
+      const hints = useSpearheadEmptyHints
+        ? ['矛头', '动作', '语气', '加成', '加成']
+        : ['主', '动', '标', '加成', '加成'];
+      ctx.font = `${isBonusSlot ? '700' : '800'} ${this.fs(isBonusSlot ? 9.4 : useSpearheadEmptyHints ? 10 : 11.2, scale, 8.6)}px ${FONT_STACK}`;
+      ctx.fillStyle = slotTextCols[index] ?? '#A3927B';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(hints[index] ?? '词', r.x + r.w * 0.5, r.y + r.h * 0.5);
       return;
     }
 
-    // Filled tile
+    // Filled tile — 3D keycap lip tucked cleanly INSIDE r.h so it nestles inside the recessed pocket
     const sx = tile.slideOffsetX ?? 0;
     const popScale = tile.popAnim > 0 ? 1 + tile.popAnim * 0.12 : 1;
     const cx = r.x + r.w * 0.5 + sx;
     const cy = r.y + r.h * 0.5;
+    const lipH = Math.round(2.2 * scale);
+    const faceH = Math.max(20, r.h - lipH);
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -4343,30 +5506,83 @@ export class CanvasRenderer {
     ctx.translate(-cx, -cy);
 
     const drawX = r.x + sx;
+    const speakerEnabled = core.isSpeakerSideEnabled();
     const isGold = tile.isKeyword && !tile.isFakeGold;
-    const lipCol = isGold ? '#D97706' : '#B99E78';
-    const bodyCol = isGold ? '#FEF08A' : '#FFFDF7';
-    const borderCol = isGold ? '#D97706' : '#7C5C38';
+    const isBossSide = speakerEnabled && !isGold && tile.speakerSide === 'boss';
+    const isSelfSide = speakerEnabled && !isGold && tile.speakerSide === 'self';
+    const useSpearheadLabels = speakerEnabled;
+    const lipCol = isGold ? '#D97706' : isBossSide ? '#BE123C' : isSelfSide ? '#0284C7' : '#B99E78';
+    const bodyCol = isGold ? '#FEF08A' : isBossSide ? '#FFF2F4' : isSelfSide ? '#F1FAFF' : '#FFFDF8';
+    const borderCol = isGold ? '#D97706' : isBossSide ? '#E11D48' : isSelfSide ? '#0284C7' : '#856946';
+    const posCol = isBossSide ? '#E11D48' : isSelfSide ? '#0284C7' : this.getPosTagColor(tile.posTag);
 
-    this.fillRoundRect(ctx, drawX, r.y + 2.5 * scale, r.w, r.h, rad, lipCol);
-    this.fillRoundRect(ctx, drawX, r.y, r.w, r.h, rad, bodyCol);
-    this.strokeRoundRect(ctx, drawX, r.y, r.w, r.h, rad, borderCol, isGold ? 1.85 : 1.5);
+    this.fillRoundRect(ctx, drawX, r.y + lipH, r.w, faceH, rad, lipCol);
+    this.fillRoundRect(ctx, drawX, r.y, r.w, faceH, rad, bodyCol);
+
+    // Clipped top color ribbon matching falling banner tiles
+    ctx.save();
+    this.roundRectPath(ctx, drawX, r.y, r.w, faceH, rad);
+    ctx.clip();
+    ctx.fillStyle = posCol;
+    ctx.globalAlpha = isGold ? 0.65 : 0.85;
+    ctx.fillRect(drawX, r.y, r.w, Math.max(2, 2.4 * scale));
+    ctx.restore();
+
+    this.strokeRoundRect(
+      ctx,
+      drawX,
+      r.y,
+      r.w,
+      faceH,
+      rad,
+      borderCol,
+      isGold || isBossSide || isSelfSide ? 1.75 : 1.4
+    );
 
     if (isGold) {
-      this.drawStarIcon(ctx, drawX + r.w - 6 * scale, r.y + 6 * scale, 3.6 * scale, '#F59E0B', '#B45309');
+      this.drawStarIcon(ctx, drawX + r.w - 6 * scale, r.y + 6.5 * scale, 3.4 * scale, '#F59E0B', '#B45309');
     }
 
-    ctx.font = `900 ${this.fs(17, scale, 14)}px ${FONT_STACK}`;
-    ctx.fillStyle = COLORS.inkDark;
+    const baseFontPx = tile.text.length >= 2 ? 13 : 16.5;
+    const minFontPx = tile.text.length >= 2 ? 10.5 : 13.5;
+    ctx.font = `900 ${this.fs(baseFontPx, scale, minFontPx)}px ${FONT_STACK}`;
+    ctx.fillStyle = isBossSide ? '#BE123C' : isSelfSide ? '#0369A1' : '#3B2818';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(tile.text, drawX + r.w * 0.5, r.y + r.h * 0.45);
+    ctx.fillText(tile.text, drawX + r.w * 0.5, r.y + faceH * 0.42);
 
-    const posCol = this.getPosTagColor(tile.posTag);
-    const posStr = tile.posTag === 'SUB' ? '主' : tile.posTag === 'VERB' ? '动' : '标';
-    ctx.font = `800 ${this.fs(9, scale, 9)}px ${FONT_STACK}`;
+    const posStr = useSpearheadLabels
+      ? tile.speakerSide === 'boss' || tile.speakerSide === 'self'
+        ? '矛头'
+        : tile.isCompound
+        ? '热词'
+        : tile.posTag === 'VERB'
+        ? '动作'
+        : tile.posTag === 'PUNCT'
+        ? '语气'
+        : '主'
+      : tile.posTag === 'SUB'
+      ? '主'
+      : tile.posTag === 'VERB'
+      ? '动'
+      : '标';
+    const posPillBg = isBossSide
+      ? '#FFE4E8'
+      : isSelfSide
+      ? '#DFF2FE'
+      : tile.posTag === 'SUB'
+      ? '#E0F2FE'
+      : tile.posTag === 'VERB'
+      ? '#FEF3C7'
+      : '#F3E8FF';
+    ctx.font = `800 ${this.fs(7.8, scale, 7.2)}px ${FONT_STACK}`;
+    const pillW = Math.min(r.w - 6 * scale, Math.max(14 * scale, ctx.measureText(posStr).width + 6 * scale));
+    const pillH = Math.round(10 * scale);
+    const pillX = drawX + (r.w - pillW) * 0.5;
+    const pillY = r.y + faceH - pillH - 2 * scale;
+    this.fillRoundRect(ctx, pillX, pillY, pillW, pillH, 3 * scale, posPillBg);
     ctx.fillStyle = posCol;
-    ctx.fillText(posStr, drawX + r.w * 0.5, r.y + r.h - 7 * scale);
+    ctx.fillText(posStr, drawX + r.w * 0.5, pillY + pillH * 0.5 + 0.3);
 
     ctx.restore();
   }
@@ -4375,58 +5591,110 @@ export class CanvasRenderer {
     const { fireBtnRect: r, scale } = core.layout;
     const filled = core.sentenceSlots.filter((t): t is SlotTile => t !== null);
     const hasWord = filled.some((t) => !t.isPunct);
+    const combo = core.activeComboMatch;
+    const isFormed = Boolean(combo && combo.kind !== 'normal_counter');
+    const isSelfFamily = combo?.kind === 'self_abasement';
     const pressed = this.isPressed(core, 'btn_fire');
-    const yOff = hasWord && pressed ? 2.5 * scale : 0;
-    const rad = Math.round(12 * scale);
+    const lipH = Math.round(3.5 * scale);
+    const faceH = Math.max(24, r.h - lipH);
+    const yOff = hasWord && pressed ? lipH * 0.72 : 0;
+    const rad = Math.round(11 * scale);
 
     if (!hasWord) {
-      this.fillRoundRect(ctx, r.x, r.y + 2 * scale, r.w, r.h, rad, '#CFC3AF');
-      this.fillRoundRect(ctx, r.x, r.y, r.w, r.h, rad, '#EDE5D7');
-      this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, '#C5B49A', 1.4);
-      ctx.font = `800 ${this.fs(14, scale, 12.5)}px ${FONT_STACK}`;
-      ctx.fillStyle = '#7D6A54';
+      // State 0: Quiet, flat recessed paper state — zero 3D lip or shadow so non-ready state stays restrained
+      this.fillRoundRect(ctx, r.x, r.y + 1, r.w, r.h - 2, rad, '#E8E0D1');
+      ctx.save();
+      ctx.setLineDash([4.5 * scale, 3.5 * scale]);
+      this.strokeRoundRect(ctx, r.x + 0.5, r.y + 1.5, r.w - 1, r.h - 3, rad, '#C6B79E', 1.25);
+      ctx.restore();
+      ctx.font = `700 ${this.fs(12.8, scale, 11.2)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#92816B';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('先选好字装槽 · 再点甩回去！', r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.5);
+      ctx.fillText('先选好字装槽 · 再点甩回去！', r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.4);
+    } else if (!isFormed) {
+      // State 1: Loaded but unformed — warm clickable amber-ochre with modest elevation (clearly weaker than formed CTA)
+      this.fillRoundRect(ctx, r.x, r.y + lipH, r.w, faceH, rad, '#A36222');
+      const warnGrad = ctx.createLinearGradient(0, r.y + yOff, 0, r.y + yOff + faceH);
+      warnGrad.addColorStop(0, '#E39A3B');
+      warnGrad.addColorStop(1, '#CC7A24');
+      this.fillRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, warnGrad);
+      this.strokeRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, '#5C4328', 1.65);
+
+      const cx = r.x + r.w * 0.5;
+      const cy = r.y + yOff + faceH * 0.5;
+      ctx.font = `900 ${this.fs(14.8, scale, 13)}px ${FONT_STACK}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(74, 53, 32, 0.35)';
+      ctx.fillText('直接甩回去（未成句）', cx, cy + 1.2 * scale);
+      ctx.fillStyle = '#FFFDF7';
+      ctx.fillText('直接甩回去（未成句）', cx, cy + 0.3);
     } else {
+      // State 2: Formed Combo Ready — High-impact Hero CTA tinted by intent (Crimson反杀 / Sky-Blue认命)
+      const lipFill = isSelfFamily ? '#075985' : COLORS.coralLip;
+      const gradTop = isSelfFamily ? '#22B2EE' : '#F34B59';
+      const gradBot = isSelfFamily ? '#0284C7' : '#D72334';
+      const glowCol = isSelfFamily ? 'rgba(2, 132, 199, 0.28)' : 'rgba(180, 24, 40, 0.28)';
+
       ctx.save();
-      ctx.shadowColor = 'rgba(130, 22, 34, 0.26)';
-      ctx.shadowBlur = 8 * scale;
-      ctx.shadowOffsetY = 3.5 * scale;
-      this.fillRoundRect(ctx, r.x, r.y + 4.5 * scale, r.w, r.h, rad, COLORS.coralLip);
+      ctx.shadowColor = glowCol;
+      ctx.shadowBlur = 9 * scale;
+      ctx.shadowOffsetY = 3 * scale;
+      this.fillRoundRect(ctx, r.x, r.y + lipH, r.w, faceH, rad, lipFill);
       ctx.restore();
 
-      const grad = ctx.createLinearGradient(0, r.y + yOff, 0, r.y + yOff + r.h);
-      grad.addColorStop(0, '#F24957');
-      grad.addColorStop(1, '#DC2D3C');
-      this.fillRoundRect(ctx, r.x, r.y + yOff, r.w, r.h, rad, grad);
-      this.strokeRoundRect(ctx, r.x, r.y + yOff, r.w, r.h, rad, '#4A3520', 2.1);
+      const grad = ctx.createLinearGradient(0, r.y + yOff, 0, r.y + yOff + faceH);
+      grad.addColorStop(0, gradTop);
+      grad.addColorStop(1, gradBot);
+      this.fillRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, grad);
+
+      // Gentle animated diagonal paper-gloss sweep when combo is ready to smash
+      ctx.save();
+      this.roundRectPath(ctx, r.x, r.y + yOff, r.w, faceH, rad);
+      ctx.clip();
+      const sweepPhase = (core.totalTime * 0.55) % 1;
+      const sweepX = r.x - 40 * scale + sweepPhase * (r.w + 90 * scale);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.beginPath();
+      ctx.moveTo(sweepX, r.y + yOff);
+      ctx.lineTo(sweepX + 26 * scale, r.y + yOff);
+      ctx.lineTo(sweepX + 12 * scale, r.y + yOff + faceH);
+      ctx.lineTo(sweepX - 14 * scale, r.y + yOff + faceH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      this.strokeRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, '#4A3520', 2.0);
       this.strokeRoundRect(
         ctx,
-        r.x + 2.5 * scale,
-        r.y + yOff + 2.5 * scale,
-        r.w - 5 * scale,
-        r.h - 5 * scale,
+        r.x + 2.2 * scale,
+        r.y + yOff + 2.2 * scale,
+        r.w - 4.4 * scale,
+        faceH - 4.4 * scale,
         rad - 2 * scale,
         'rgba(255, 255, 255, 0.36)',
-        1.4
+        1.25
       );
 
-      const combo = core.activeComboMatch;
-      const isFormed = Boolean(combo && combo.kind !== 'normal_counter');
-      const label = isFormed && combo ? `甩回去！· ${combo.title}` : '甩回去！！';
-      ctx.font = `900 ${this.fs(17, scale, 14.5)}px ${FONT_STACK}`;
+      const rawLabel = combo ? `甩回去！· ${combo.title}` : '甩回去！！';
+      ctx.font = `900 ${this.fs(16.2, scale, 13.8)}px ${FONT_STACK}`;
+      const label = this.truncateText(ctx, rawLabel, r.w - 44 * scale);
       const txtW = ctx.measureText(label).width;
       const cx = r.x + r.w * 0.5;
-      const cy = r.y + yOff + r.h * 0.5;
-      this.drawComicBurstIcon(ctx, cx - txtW * 0.5 - 12 * scale, cy, 17 * scale);
+      const cy = r.y + yOff + faceH * 0.5;
+      if (isSelfFamily) {
+        this.drawVectorIcon(ctx, 'coffee', cx - txtW * 0.5 - 10 * scale, cy, 14 * scale, '#E0F2FE');
+      } else {
+        this.drawComicBurstIcon(ctx, cx - txtW * 0.5 - 11 * scale, cy, 16 * scale);
+      }
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#4A3520';
-      ctx.fillText(label, cx + 9 * scale, cy + 1.8 * scale);
+      ctx.fillStyle = '#3B2818';
+      ctx.fillText(label, cx + 8 * scale, cy + 1.6 * scale);
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(label, cx + 9 * scale, cy + 0.5);
+      ctx.fillText(label, cx + 8 * scale, cy + 0.4);
 
       if (core.state === 'PLAYING' && core.isTutorialMatch && (core.tutorialStep === 3 || core.tutorialStep === 6)) {
         const pulse = 0.5 + 0.5 * Math.sin(core.totalTime * 8);
@@ -4435,7 +5703,7 @@ export class CanvasRenderer {
           r.x - 3 * scale,
           r.y + yOff - 3 * scale,
           r.w + 6 * scale,
-          r.h + 6 * scale,
+          faceH + 6 * scale,
           rad + 3 * scale,
           `rgba(251, 191, 36, ${0.45 + 0.5 * pulse})`,
           2.6
@@ -4445,7 +5713,7 @@ export class CanvasRenderer {
         this.drawTutorialPointerHand(
           ctx,
           r.x + r.w * 0.78,
-          r.y + yOff + r.h * 0.52 + (1 - tapPress) * 5 * scale,
+          r.y + yOff + faceH * 0.52 + (1 - tapPress) * 5 * scale,
           scale,
           -0.16,
           tapPress
@@ -4458,24 +5726,26 @@ export class CanvasRenderer {
 
   private drawBottomRuleStrip(ctx: CanvasRenderingContext2D, core: GameCore): void {
     const { fireBtnRect, bottomZoneRect, scale } = core.layout;
-    const stripY = fireBtnRect.y + fireBtnRect.h + Math.round(5 * scale);
-    const stripH = Math.max(16, bottomZoneRect.y + bottomZoneRect.h - stripY - Math.round(4 * scale));
+    const stripY = fireBtnRect.y + fireBtnRect.h + Math.round(4 * scale);
+    const stripH = Math.max(15, bottomZoneRect.y + bottomZoneRect.h - stripY - Math.round(4 * scale));
     const r: Rect = {
       x: fireBtnRect.x,
       y: stripY,
       w: fireBtnRect.w,
-      h: Math.min(Math.round(22 * scale), stripH),
+      h: Math.min(Math.round(20 * scale), stripH),
     };
 
     const topic = core.lobbyMode === 'practice' || core.isTutorialMatch ? null : core.workplaceTopics[core.currentTopicIndex];
-    const ruleText = topic
-      ? `话题【${topic.title}】 · 点已装字可退回`
-      : core.syntaxRuleMode === 'easy_formal'
-      ? '正装怼人: 主+动+标 · 点已装字可退回'
-      : '正装/反问/连环 · 点已装字可退回';
+    const ruleText = core.isTutorialMatch
+      ? '矛头(老板反杀/我苟住) + 句子【动】字 + 语气(？/！) · 点已装字退回'
+      : topic
+      ? `话题【${topic.title}】 · 老板=反杀 / 我=苟住 · 点已装字退回`
+      : core.difficulty === 'easy'
+      ? '轻松3槽：老板=硬刚反杀 / 我=太极苟住 · ？打断 / ！破盾'
+      : '老板=硬刚反杀 / 我=太极苟住 · ？打断 / ！破盾';
 
-    ctx.font = `600 ${this.fs(10.5, scale, 10)}px ${FONT_STACK}`;
-    ctx.fillStyle = '#7A634A';
+    ctx.font = `600 ${this.fs(10.2, scale, 9.5)}px ${FONT_STACK}`;
+    ctx.fillStyle = '#857058';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(this.truncateText(ctx, ruleText, r.w), r.x + r.w * 0.5, r.y + r.h * 0.5);
@@ -4494,16 +5764,86 @@ export class CanvasRenderer {
       const inv = 1 - u;
       const x = inv * inv * f.fromX + 2 * inv * u * cx + u * u * f.toX;
       const y = inv * inv * f.fromY + 2 * inv * u * cy + u * u * f.toY;
-      const w = 34 * scale;
-      const h = 40 * scale;
+      const posColor = f.isKeyword ? '#D97706' : this.getPosTagColor(f.posTag);
 
-      this.fillRoundRect(ctx, x - w * 0.5, y - h * 0.5, w, h, 6 * scale, f.isKeyword ? '#FEF08A' : '#FFFDF7');
-      this.strokeRoundRect(ctx, x - w * 0.5, y - h * 0.5, w, h, 6 * scale, f.isKeyword ? '#D97706' : '#8C7355', 1.8);
-      ctx.font = `900 ${this.fs(16, scale, 13)}px ${FONT_STACK}`;
+      // 1. Visible dashed tear-to-slot Bezier arc linking Boss's sentence -> target slot
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.14, (1 - t * 0.72) * 0.68);
+      ctx.strokeStyle = posColor;
+      ctx.lineWidth = 2.0 * scale;
+      ctx.setLineDash([4.5 * scale, 4 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(f.fromX, f.fromY);
+      ctx.quadraticCurveTo(cx, cy, f.toX, f.toY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Origin tear dot + approaching target slot pulse ring
+      ctx.fillStyle = posColor;
+      ctx.beginPath();
+      ctx.arc(f.fromX, f.fromY, 3 * scale * (1 - t * 0.6), 0, Math.PI * 2);
+      ctx.fill();
+      if (t > 0.55) {
+        const landU = (t - 0.55) / 0.45;
+        ctx.globalAlpha = (1 - landU) * 0.65;
+        ctx.strokeStyle = posColor;
+        ctx.lineWidth = 1.8 * scale;
+        ctx.beginPath();
+        ctx.arc(f.toX, f.toY, (12 + landU * 14) * scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 2. Expressive lifted paper tile: pops up to 1.34x in mid-air with comic tilt & soft drop shadow
+      const arcLift = Math.sin(t * Math.PI);
+      const tileScale = 1 + arcLift * 0.34;
+      const tilt = Math.max(-0.22, Math.min(0.22, (f.toX - f.fromX) * 0.0014)) * arcLift;
+      const isWideFly = f.text.length >= 2;
+      const w = (isWideFly ? 52 : 36) * scale;
+      const h = 42 * scale;
+      const rad = 6.5 * scale;
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(tilt);
+      ctx.scale(tileScale, tileScale);
+
+      // Lifted shadow proportional to arc height
+      ctx.save();
+      ctx.shadowColor = 'rgba(59, 40, 24, 0.24)';
+      ctx.shadowBlur = (6 + arcLift * 8) * scale;
+      ctx.shadowOffsetY = (3 + arcLift * 6) * scale;
+      const tileFill = f.isKeyword
+        ? '#FEF08A'
+        : f.posTag === 'VERB'
+        ? '#FFF5DF'
+        : f.posTag === 'SUB'
+        ? '#F0F9FF'
+        : '#FAF5FF';
+      this.fillRoundRect(ctx, -w * 0.5, -h * 0.5, w, h, rad, tileFill);
+      ctx.restore();
+
+      // Clipped top POS ribbon
+      ctx.save();
+      this.roundRectPath(ctx, -w * 0.5, -h * 0.5, w, h, rad);
+      ctx.clip();
+      ctx.fillStyle = posColor;
+      ctx.fillRect(-w * 0.5, -h * 0.5, w, Math.max(2.5, 3.2 * scale));
+      ctx.restore();
+
+      this.strokeRoundRect(ctx, -w * 0.5, -h * 0.5, w, h, rad, posColor, 2.0);
+
+      ctx.font = `900 ${this.fs(isWideFly ? 13.4 : 16.5, scale, isWideFly ? 11.2 : 13.5)}px ${FONT_STACK}`;
       ctx.fillStyle = COLORS.inkDark;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(f.text, x, y);
+      ctx.fillText(f.text, 0, -2 * scale);
+
+      const posMini = f.isCompound ? '热词' : f.posTag === 'SUB' ? '主' : f.posTag === 'VERB' ? '动' : '标';
+      ctx.font = `900 ${this.fs(8, scale, 7.2)}px ${FONT_STACK}`;
+      ctx.fillStyle = posColor;
+      ctx.fillText(posMini, 0, h * 0.5 - 7 * scale);
+      ctx.restore();
     }
   }
 
@@ -4534,14 +5874,39 @@ export class CanvasRenderer {
   }
 
   private drawSplitScraps(ctx: CanvasRenderingContext2D, core: GameCore): void {
+    const { scale } = core.layout;
     for (const s of core.splitScraps) {
       const alpha = Math.max(0, 1 - s.age / s.maxAge);
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(s.x + s.w * 0.5, s.y + s.h * 0.5);
       ctx.rotate(s.rot);
-      this.fillRoundRect(ctx, -s.w * 0.5, -s.h * 0.5, s.w, s.h, 3, s.color);
-      this.strokeRoundRect(ctx, -s.w * 0.5, -s.h * 0.5, s.w, s.h, 3, COLORS.folderBorder, 1);
+      this.fillRoundRect(ctx, -s.w * 0.5, -s.h * 0.5, s.w, s.h, 3.5 * scale, s.color);
+
+      // Clip inside paper half and render the torn left/right half of the sliced character!
+      if (s.text) {
+        ctx.save();
+        this.roundRectPath(ctx, -s.w * 0.5, -s.h * 0.5, s.w, s.h, 3.5 * scale);
+        ctx.clip();
+        ctx.font = `900 ${this.fs(15, scale, 12.5)}px ${FONT_STACK}`;
+        ctx.fillStyle = 'rgba(59, 40, 24, 0.82)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const textShiftX = s.half === 'left' ? s.w * 0.36 : s.half === 'right' ? -s.w * 0.36 : 0;
+        ctx.fillText(s.text, textShiftX, 0);
+
+        // Crisp white paper tear seam along the cut edge
+        const seamX = s.half === 'left' ? s.w * 0.5 - 1 : -s.w * 0.5 + 1;
+        ctx.strokeStyle = 'rgba(255, 253, 247, 0.9)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(seamX, -s.h * 0.5);
+        ctx.lineTo(seamX, s.h * 0.5);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      this.strokeRoundRect(ctx, -s.w * 0.5, -s.h * 0.5, s.w, s.h, 3.5 * scale, COLORS.folderBorder, 1.1);
       ctx.restore();
     }
   }
@@ -4939,14 +6304,201 @@ export class CanvasRenderer {
     ctx.fillText(sub, cx, cy + 20 * scale);
   }
 
+  private drawPerkDraftOverlay(ctx: CanvasRenderingContext2D, core: GameCore): void {
+    const { stage, scale } = core.layout;
+    // Modal isolation: clear underlying battle buttons so taps only interact with sticky-note perk cards
+    core.uiButtons = [];
+
+    const ease = 1 - Math.pow(1 - Math.min(1, core.perkDraftAnim), 3);
+    ctx.save();
+    ctx.fillStyle = `rgba(26, 18, 10, ${(0.72 * ease).toFixed(3)})`;
+    ctx.fillRect(stage.x, stage.y, stage.w, stage.h);
+
+    const choices = core.perkDraftChoices;
+    if (choices.length === 0) {
+      ctx.restore();
+      return;
+    }
+
+    const cx = stage.x + stage.w * 0.5;
+    const cardW = Math.min(stage.w - 28 * scale, Math.round(334 * scale));
+    const hasOwned = core.activeRunPerks.length > 0;
+    const headerH = Math.round((hasOwned ? 82 : 64) * scale);
+    const cardGap = Math.round(13 * scale);
+    const maxCardsAreaH = Math.max(220 * scale, stage.h - headerH - 96 * scale);
+    const cardH = Math.max(Math.round(74 * scale), Math.min(Math.round(94 * scale), Math.floor((maxCardsAreaH - cardGap * 2) / 3)));
+    const totalBlockH = headerH + 16 * scale + choices.length * cardH + Math.max(0, choices.length - 1) * cardGap;
+    const riseOff = (1 - ease) * 18 * scale;
+    let curY = Math.round(stage.y + Math.max(24 * scale, (stage.h - totalBlockH) * 0.48) + riseOff);
+
+    ctx.globalAlpha = ease;
+
+    // 1. Manila Folder Header Card
+    const hdrX = Math.round(cx - cardW * 0.5);
+    this.fillRoundRect(ctx, hdrX, curY + 3 * scale, cardW, headerH, 12 * scale, 'rgba(30, 20, 10, 0.28)');
+    const hdrGrad = ctx.createLinearGradient(0, curY, 0, curY + headerH);
+    hdrGrad.addColorStop(0, '#FFFDF7');
+    hdrGrad.addColorStop(1, '#F6ECD8');
+    this.fillRoundRect(ctx, hdrX, curY, cardW, headerH, 12 * scale, hdrGrad);
+    this.strokeRoundRect(ctx, hdrX, curY, cardW, headerH, 12 * scale, '#7C5C38', 2.0);
+
+    // Top paper tab pill
+    const tabW = Math.round(112 * scale);
+    const tabH = Math.round(18 * scale);
+    this.fillRoundRect(ctx, cx - tabW * 0.5, curY - tabH * 0.55, tabW, tabH, 6 * scale, '#F59E0B');
+    this.strokeRoundRect(ctx, cx - tabW * 0.5, curY - tabH * 0.55, tabW, tabH, 6 * scale, '#5C4328', 1.5);
+    ctx.font = `900 ${this.fs(10.2, scale, 9.2)}px ${FONT_STACK}`;
+    ctx.fillStyle = '#FFFDF7';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`第 ${core.bossWaveIndex + 1} 波破盾奖励`, cx, curY - tabH * 0.55 + tabH * 0.5 + 0.4);
+
+    ctx.font = `900 ${this.fs(15.6, scale, 13.5)}px ${FONT_STACK}`;
+    ctx.fillStyle = COLORS.inkDark;
+    ctx.fillText('挑一张手账词条 · 即时强化', cx, curY + 25 * scale);
+
+    ctx.font = `700 ${this.fs(10.6, scale, 9.5)}px ${FONT_STACK}`;
+    ctx.fillStyle = '#7C6244';
+    ctx.fillText('三选一立即生效 · 本局倒计时已暂停', cx, curY + 46 * scale);
+
+    if (hasOwned) {
+      const ownedNames = core.activeRunPerks.map((p) => p.title).join(' · ');
+      ctx.font = `800 ${this.fs(9.6, scale, 8.8)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#B45309';
+      ctx.fillText(
+        this.truncateText(ctx, `本局已贴：${ownedNames}`, cardW - 22 * scale),
+        cx,
+        curY + 66 * scale
+      );
+    }
+
+    curY += headerH + Math.round(16 * scale);
+
+    // 2. Three Hand-Crafted Sticky-Note Perk Cards
+    const tilts = [-0.011, 0.009, -0.007];
+    for (let i = 0; i < choices.length; i++) {
+      const perk = choices[i];
+      const btnId = `btn_perk_${perk.id}`;
+      const pressed = this.isPressed(core, btnId);
+      const lipH = Math.round(4 * scale);
+      const faceH = cardH - lipH;
+      const yOff = pressed ? lipH * 0.72 : 0;
+      const cardRect: Rect = {
+        x: Math.round(cx - cardW * 0.5),
+        y: curY,
+        w: cardW,
+        h: cardH,
+      };
+      const rad = Math.round(12 * scale);
+
+      ctx.save();
+      ctx.translate(cardRect.x + cardRect.w * 0.5, cardRect.y + cardRect.h * 0.5);
+      ctx.rotate(tilts[i % tilts.length]);
+      ctx.translate(-(cardRect.x + cardRect.w * 0.5), -(cardRect.y + cardRect.h * 0.5));
+
+      // Drop shadow & tactile bottom lip
+      ctx.save();
+      ctx.shadowColor = 'rgba(26, 18, 10, 0.28)';
+      ctx.shadowBlur = 9 * scale;
+      ctx.shadowOffsetY = 4 * scale;
+      this.fillRoundRect(ctx, cardRect.x, cardRect.y + lipH, cardRect.w, faceH, rad, perk.accentColor);
+      ctx.restore();
+
+      // Sticky-note body
+      this.fillRoundRect(ctx, cardRect.x, cardRect.y + yOff, cardRect.w, faceH, rad, perk.paperBg);
+
+      // Left vertical accent bookmark bar clipped cleanly inside card
+      ctx.save();
+      this.roundRectPath(ctx, cardRect.x, cardRect.y + yOff, cardRect.w, faceH, rad);
+      ctx.clip();
+      ctx.fillStyle = perk.accentColor;
+      ctx.fillRect(cardRect.x, cardRect.y + yOff, Math.round(6 * scale), faceH);
+      ctx.restore();
+
+      this.strokeRoundRect(ctx, cardRect.x, cardRect.y + yOff, cardRect.w, faceH, rad, '#4A3520', 2.0);
+
+      // Procedural translucent washi masking-tape strip across top center
+      const tapeW = Math.round(44 * scale);
+      const tapeH = Math.round(9 * scale);
+      ctx.fillStyle = 'rgba(244, 232, 198, 0.85)';
+      ctx.fillRect(cx - tapeW * 0.5, cardRect.y + yOff - 4 * scale, tapeW, tapeH);
+      ctx.strokeStyle = 'rgba(166, 141, 102, 0.42)';
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(cx - tapeW * 0.5, cardRect.y + yOff - 4 * scale, tapeW, tapeH);
+
+      // Left circular vector icon badge
+      const iconR = Math.round(20 * scale);
+      const iconCx = cardRect.x + Math.round(34 * scale);
+      const iconCy = cardRect.y + yOff + faceH * 0.5;
+      ctx.beginPath();
+      ctx.arc(iconCx, iconCy, iconR, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.strokeStyle = perk.accentColor;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+      this.drawVectorIcon(ctx, perk.icon, iconCx, iconCy, 20 * scale, perk.accentColor);
+
+      // Right "选用" stamp button pill
+      const pickW = Math.round(46 * scale);
+      const pickH = Math.round(28 * scale);
+      const pickX = cardRect.x + cardRect.w - pickW - Math.round(12 * scale);
+      const pickY = cardRect.y + yOff + (faceH - pickH) * 0.5;
+      this.fillRoundRect(ctx, pickX, pickY, pickW, pickH, 7 * scale, perk.accentColor);
+      this.strokeRoundRect(ctx, pickX, pickY, pickW, pickH, 7 * scale, '#4A3520', 1.4);
+      ctx.font = `900 ${this.fs(11.4, scale, 10)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('选用', pickX + pickW * 0.5, pickY + pickH * 0.5 + 0.5);
+
+      // Middle column: Archetype tag + Title (Row 1) and Effect description (Row 2)
+      const textLeft = iconCx + iconR + Math.round(11 * scale);
+      const textMaxW = Math.max(80 * scale, pickX - textLeft - Math.round(8 * scale));
+      const row1Y = cardRect.y + yOff + faceH * 0.34;
+      const row2Y = cardRect.y + yOff + faceH * 0.68;
+
+      ctx.font = `800 ${this.fs(8.8, scale, 8)}px ${FONT_STACK}`;
+      const archW = Math.round(ctx.measureText(perk.archetype).width + 10 * scale);
+      const archH = Math.round(15 * scale);
+      this.fillRoundRect(ctx, textLeft, row1Y - archH * 0.5, archW, archH, 4 * scale, perk.accentColor);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(perk.archetype, textLeft + archW * 0.5, row1Y + 0.3);
+
+      ctx.font = `900 ${this.fs(14.5, scale, 12.5)}px ${FONT_STACK}`;
+      ctx.fillStyle = perk.inkColor;
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        this.truncateText(ctx, perk.title, Math.max(40 * scale, textMaxW - archW - 6 * scale)),
+        textLeft + archW + 6 * scale,
+        row1Y + 0.5
+      );
+
+      ctx.font = `700 ${this.fs(10.8, scale, 9.6)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#4A3520';
+      ctx.fillText(this.truncateText(ctx, perk.desc, textMaxW), textLeft, row2Y + 0.4);
+
+      ctx.restore();
+
+      this.pushButton(core, btnId, cardRect, () => core.selectRunPerk(perk.id));
+      curY += cardH + cardGap;
+    }
+
+    ctx.restore();
+  }
+
   private drawPauseOverlay(ctx: CanvasRenderingContext2D, core: GameCore): void {
     const { stage, scale } = core.layout;
     // Deep warm-espresso scrim so underlying HUD / bars never bleed or clash with modal edges
     ctx.fillStyle = 'rgba(26, 18, 10, 0.74)';
     ctx.fillRect(stage.x, stage.y, stage.w, stage.h);
 
-    const cardW = Math.min(stage.w - 44 * scale, Math.round(296 * scale));
-    const cardH = Math.round(288 * scale);
+    const showSpearGuide = core.isSpeakerSideEnabled();
+    const cardW = Math.min(stage.w - 44 * scale, Math.round(304 * scale));
+    const guideH = showSpearGuide ? Math.round(80 * scale) : 0;
+    const cardH = Math.round(288 * scale) + (showSpearGuide ? guideH + Math.round(12 * scale) : 0);
     const tabW = Math.round(92 * scale);
     const tabH = Math.round(14 * scale);
     const cx = stage.x + stage.w * 0.5;
@@ -5015,13 +6567,72 @@ export class CanvasRenderer {
     ctx.fillStyle = '#7D664E';
     ctx.fillText(this.truncateText(ctx, metaStr, cardW - 28 * scale), cx, y + 46 * scale);
 
-    // Clear 3-tier action hierarchy with generous vertical separation
     const btnW = cardW - 36 * scale;
     const bx = x + 18 * scale;
+    let nextY = y + hdrH + Math.round(14 * scale);
+
+    // Compact Spearhead Two-Family Quick Cheat Sheet (Standard / Hard modes)
+    if (showSpearGuide) {
+      const gx = bx;
+      const gy = nextY;
+      this.fillRoundRect(ctx, gx, gy, btnW, guideH, 8 * scale, '#F8F1E3');
+      this.strokeRoundRect(ctx, gx, gy, btnW, guideH, 8 * scale, '#D7C5A5', 1.2);
+
+      // Tiny title strip
+      ctx.font = `800 ${this.fs(9.6, scale, 9)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#6B5238';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('矛头双系速查 · 我/老板选一边（含金词/双动升阶）', gx + 9 * scale, gy + 13 * scale);
+
+      const rows: Array<{ tag: string; desc: string; bg: string; border: string; ink: string; yOff: number }> = [
+        {
+          tag: '反杀系',
+          desc: '老板+动+？/！ → 打断破盾 · 绝杀反扣',
+          bg: '#FEF2F2',
+          border: '#F87171',
+          ink: '#B91C1C',
+          yOff: 36,
+        },
+        {
+          tag: '太极系',
+          desc: '我+动+？/！ → 苟血降速蓄怒 · 以退为进',
+          bg: '#F0F9FF',
+          border: '#38BDF8',
+          ink: '#0369A1',
+          yOff: 62,
+        },
+      ];
+      for (const row of rows) {
+        const ry = gy + Math.round(row.yOff * scale);
+        const tagW = Math.round(42 * scale);
+        const tagH = Math.round(18 * scale);
+        this.fillRoundRect(ctx, gx + 9 * scale, ry - tagH * 0.5, tagW, tagH, 4 * scale, row.bg);
+        this.strokeRoundRect(ctx, gx + 9 * scale, ry - tagH * 0.5, tagW, tagH, 4 * scale, row.border, 1);
+        ctx.font = `900 ${this.fs(9.5, scale, 8.8)}px ${FONT_STACK}`;
+        ctx.fillStyle = row.ink;
+        ctx.textAlign = 'center';
+        ctx.fillText(row.tag, gx + 9 * scale + tagW * 0.5, ry + 0.5);
+
+        ctx.font = `700 ${this.fs(9.8, scale, 9)}px ${FONT_STACK}`;
+        ctx.fillStyle = '#4A3520';
+        ctx.textAlign = 'left';
+        ctx.fillText(
+          this.truncateText(ctx, row.desc, btnW - tagW - 22 * scale),
+          gx + 15 * scale + tagW,
+          ry + 0.5
+        );
+      }
+      nextY = gy + guideH + Math.round(12 * scale);
+    } else {
+      nextY = y + hdrH + Math.round(18 * scale);
+    }
+
+    // Clear 3-tier action hierarchy with generous vertical separation
     const resumeH = Math.round(44 * scale);
     const restartH = Math.round(40 * scale);
     const homeH = Math.round(36 * scale);
-    const yResume = y + hdrH + Math.round(18 * scale);
+    const yResume = nextY;
     const yRestart = yResume + resumeH + Math.round(12 * scale);
     const dividerY = yRestart + restartH + Math.round(13 * scale);
     const yHome = dividerY + Math.round(13 * scale);
@@ -5197,7 +6808,13 @@ export class CanvasRenderer {
     const cardW = Math.min(stage.w - padX * 2, Math.round(360 * scale));
     const maxCardH = stage.h - Math.round(22 * scale);
     const hasBonusAd = s.canRevive || Boolean(s.doubleScoreAvailable);
-    const baseCardH = hasBonusAd ? 518 : 464;
+    const hasPersona = Boolean(s.spearheadPersona);
+    const hasBuildOrUnlock =
+      Boolean(s.runPerks && s.runPerks.length > 0) ||
+      Boolean(s.newBossUnlocks && s.newBossUnlocks.length > 0) ||
+      Boolean(s.newHotwordUnlocks && s.newHotwordUnlocks.length > 0);
+    const baseCardH =
+      (hasBonusAd ? 516 : 462) + (hasPersona ? 40 : 0) + (hasBuildOrUnlock ? 34 : 0);
     const sv = Math.min(scale, maxCardH / baseCardH);
     const cardH = Math.round(baseCardH * sv);
     const cardX = Math.round(stage.x + (stage.w - cardW) * 0.5);
@@ -5390,7 +7007,164 @@ export class CanvasRenderer {
       ctx.fillStyle = '#7D664E';
       ctx.fillText(kpis[i].label, bx + boxW * 0.5, curY + 37.5 * sv);
     }
-    curY += boxH + Math.round(15 * sv);
+    curY += boxH + Math.round(hasPersona ? 9 * sv : 15 * sv);
+
+    // Optional Spearhead Persona Easter Egg Strip (反杀 vs 认命 倾向称号)
+    if (s.spearheadPersona) {
+      const p = s.spearheadPersona;
+      const pH = Math.round(33 * sv);
+      const pRect: Rect = { x: cardX + 15 * scale, y: curY, w: cardW - 30 * scale, h: pH };
+      const pBg = p.dominant === 'boss' ? '#FEF6F6' : p.dominant === 'self' ? '#F2F9FE' : '#FDF8EC';
+      const pBorder = p.dominant === 'boss' ? '#F3B4B9' : p.dominant === 'self' ? '#9FD4F2' : '#DEC38E';
+      const badgeFill = p.dominant === 'boss' ? '#D92D3A' : p.dominant === 'self' ? '#0284C7' : '#B45309';
+
+      this.fillRoundRect(ctx, pRect.x, pRect.y, pRect.w, pRect.h, 7 * scale, pBg);
+      this.strokeRoundRect(ctx, pRect.x, pRect.y, pRect.w, pRect.h, 7 * scale, pBorder, 1.15);
+
+      // Subtle 3px red-vs-blue proportion bar clipped along the bottom edge
+      const totalShots = Math.max(1, p.bossCount + p.selfCount);
+      const bossRatio = p.bossCount / totalShots;
+      const barH = Math.max(2.5, Math.round(3 * sv));
+      ctx.save();
+      this.roundRectPath(ctx, pRect.x, pRect.y, pRect.w, pRect.h, 7 * scale);
+      ctx.clip();
+      const splitX = pRect.x + Math.round(pRect.w * bossRatio);
+      if (p.bossCount > 0) {
+        ctx.fillStyle = '#E83E4C';
+        ctx.fillRect(pRect.x, pRect.y + pRect.h - barH, splitX - pRect.x, barH);
+      }
+      if (p.selfCount > 0) {
+        ctx.fillStyle = '#0284C7';
+        ctx.fillRect(splitX, pRect.y + pRect.h - barH, pRect.x + pRect.w - splitX, barH);
+      }
+      ctx.restore();
+
+      const midY = pRect.y + (pRect.h - barH) * 0.5 + 0.5;
+
+      // Left Persona Title Stamp Pill
+      ctx.font = `900 ${this.fs(10.2, scale, 9.2)}px ${FONT_STACK}`;
+      const badgeW = Math.round(ctx.measureText(p.title).width + 13 * scale);
+      const badgeH = Math.round(18.5 * sv);
+      const badgeX = pRect.x + 7 * scale;
+      this.fillRoundRect(ctx, badgeX, midY - badgeH * 0.5, badgeW, badgeH, 4.5 * scale, badgeFill);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.title, badgeX + badgeW * 0.5, midY + 0.3);
+
+      // Right Dual-Color Ratio Chip (反X / 苟Y)
+      const bossPart = `反${p.bossCount}`;
+      const sepPart = ' / ';
+      const selfPart = `苟${p.selfCount}`;
+      ctx.font = `800 ${this.fs(9.8, scale, 9)}px ${MONO_STACK}`;
+      const wBoss = ctx.measureText(bossPart).width;
+      const wSep = ctx.measureText(sepPart).width;
+      const wSelf = ctx.measureText(selfPart).width;
+      const ratioPillW = Math.round(wBoss + wSep + wSelf + 12 * scale);
+      const ratioPillH = Math.round(18 * sv);
+      const ratioPillX = pRect.x + pRect.w - ratioPillW - 7 * scale;
+      this.fillRoundRect(ctx, ratioPillX, midY - ratioPillH * 0.5, ratioPillW, ratioPillH, 4.5 * scale, '#FFFDF7');
+      this.strokeRoundRect(ctx, ratioPillX, midY - ratioPillH * 0.5, ratioPillW, ratioPillH, 4.5 * scale, '#DFD0B5', 1);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#C81E2B';
+      ctx.fillText(bossPart, ratioPillX + 6 * scale, midY + 0.3);
+      ctx.fillStyle = '#A08A6C';
+      ctx.fillText(sepPart, ratioPillX + 6 * scale + wBoss, midY + 0.3);
+      ctx.fillStyle = '#0369A1';
+      ctx.fillText(selfPart, ratioPillX + 6 * scale + wBoss + wSep, midY + 0.3);
+
+      // Middle Witty Tagline
+      const tagX = badgeX + badgeW + 7 * scale;
+      const tagMaxW = Math.max(36, ratioPillX - tagX - 6 * scale);
+      ctx.font = `700 ${this.fs(9.8, scale, 9)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#5C4328';
+      ctx.textAlign = 'left';
+      ctx.fillText(this.truncateText(ctx, p.tagline, tagMaxW), tagX, midY + 0.3);
+
+      curY += pH + Math.round(hasBuildOrUnlock ? 7 * sv : 10 * sv);
+    }
+
+    // Phase 4: Run Perk Build Chips & New Almanac Unlock Strip (clickable jump straight to Almanac!)
+    if (hasBuildOrUnlock) {
+      const bH = Math.round(27 * sv);
+      const bRect: Rect = { x: cardX + 15 * scale, y: curY, w: cardW - 30 * scale, h: bH };
+      this.fillRoundRect(ctx, bRect.x, bRect.y, bRect.w, bRect.h, 6.5 * scale, '#FFFBF0');
+      this.strokeRoundRect(ctx, bRect.x, bRect.y, bRect.w, bRect.h, 6.5 * scale, '#DFC896', 1.15);
+
+      const newBossN = s.newBossUnlocks?.length ?? 0;
+      const newHwN = s.newHotwordUnlocks?.length ?? 0;
+      const hasNewUnlock = newBossN > 0 || newHwN > 0;
+      const bMidY = bRect.y + bRect.h * 0.5;
+
+      let rightEdgeX = bRect.x + bRect.w - 6 * scale;
+      if (hasNewUnlock) {
+        const parts: string[] = [];
+        if (newBossN > 0) parts.push(`+${newBossN}老板`);
+        if (newHwN > 0) parts.push(`+${newHwN}热词`);
+        const uLabel = `新点亮 ${parts.join('/')} ›`;
+        ctx.font = `900 ${this.fs(9.4, scale, 8.6)}px ${FONT_STACK}`;
+        const uW = Math.round(ctx.measureText(uLabel).width + 12 * scale);
+        const uH = Math.round(18 * sv);
+        const uRect: Rect = {
+          x: bRect.x + bRect.w - uW - 5 * scale,
+          y: Math.round(bMidY - uH * 0.5),
+          w: uW,
+          h: uH,
+        };
+        this.fillRoundRect(ctx, uRect.x, uRect.y, uRect.w, uRect.h, 4.5 * scale, '#F59E0B');
+        this.strokeRoundRect(ctx, uRect.x, uRect.y, uRect.w, uRect.h, 4.5 * scale, '#92400E', 1);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(uLabel, uRect.x + uRect.w * 0.5, bMidY + 0.3);
+        this.pushButton(core, 'settle_new_unlocks', uRect, () =>
+          core.toggleQuoteWall(newBossN > 0 ? 'bosses' : 'hotwords')
+        );
+        rightEdgeX = uRect.x - 6 * scale;
+      }
+
+      // Left side: Run Perks chips (or summary of new unlocks if no perks picked yet)
+      let lx = bRect.x + 7 * scale;
+      if (s.runPerks && s.runPerks.length > 0) {
+        ctx.font = `800 ${this.fs(9.2, scale, 8.5)}px ${FONT_STACK}`;
+        ctx.fillStyle = '#8C6D46';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const lbl = '流派:';
+        ctx.fillText(lbl, lx, bMidY + 0.3);
+        lx += ctx.measureText(lbl).width + 4 * scale;
+
+        for (const rp of s.runPerks) {
+          ctx.font = `800 ${this.fs(9.1, scale, 8.4)}px ${FONT_STACK}`;
+          const chipW = Math.round(ctx.measureText(rp.title).width + 9 * scale);
+          const chipH = Math.round(17 * sv);
+          if (lx + chipW > rightEdgeX) break;
+          this.fillRoundRect(ctx, lx, Math.round(bMidY - chipH * 0.5), chipW, chipH, 4 * scale, '#FFFDF7');
+          this.strokeRoundRect(ctx, lx, Math.round(bMidY - chipH * 0.5), chipW, chipH, 4 * scale, rp.accentColor, 1.15);
+          ctx.fillStyle = rp.accentColor;
+          ctx.textAlign = 'center';
+          ctx.fillText(rp.title, lx + chipW * 0.5, bMidY + 0.3);
+          lx += chipW + 4 * scale;
+        }
+      } else {
+        this.drawVectorIcon(ctx, 'sparkle', lx + 5 * scale, bMidY, 10 * scale, '#D97706');
+        ctx.font = `800 ${this.fs(9.8, scale, 9)}px ${FONT_STACK}`;
+        ctx.fillStyle = '#78350F';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const unlockNames = [
+          ...(s.newBossUnlocks ?? []),
+          ...(s.newHotwordUnlocks ?? []).map((w) => `【${w}】`),
+        ].join(' ');
+        ctx.fillText(
+          this.truncateText(ctx, `图鉴收录：${unlockNames}`, Math.max(40, rightEdgeX - (lx + 14 * scale))),
+          lx + 14 * scale,
+          bMidY + 0.3
+        );
+      }
+
+      curY += bH + Math.round(8 * sv);
+    }
 
     // Best Quote / Workplace Coaching Note Card (layered journal memo + ruled lines + angled tapes)
     const quoteBoxH = Math.round(102 * sv);
@@ -5462,22 +7236,48 @@ export class CanvasRenderer {
       ctx.fillText('生成对照图', compBtnRect.x + compBtnW * 0.5 + 4.5 * scale, compY + compBtnH * 0.5 + 0.5);
       this.pushButton(core, 'settle_comp_share', compBtnRect, () => core.openComparisonShare());
 
-      // Header tag
+      // Header tag + optional spearhead family badge
+      const isBestBoss = s.bestQuote.speakerSide === 'boss';
+      const isBestSelf = s.bestQuote.speakerSide === 'self';
+      let headerTextX = quoteBoxRect.x + 12 * scale;
+      const headerY = quoteBoxRect.y + 18 * sv;
+      if (isBestBoss || isBestSelf) {
+        const famLabel = isBestBoss ? '反杀系' : '太极系';
+        ctx.font = `900 ${this.fs(9.2, scale, 8.5)}px ${FONT_STACK}`;
+        const famW = Math.round(ctx.measureText(famLabel).width + 10 * scale);
+        const famH = Math.round(15.5 * sv);
+        const famTop = Math.round(headerY - famH * 0.5);
+        this.fillRoundRect(ctx, headerTextX, famTop, famW, famH, 4 * scale, isBestBoss ? '#FEF2F2' : '#F0F9FF');
+        this.strokeRoundRect(ctx, headerTextX, famTop, famW, famH, 4 * scale, isBestBoss ? '#F87171' : '#38BDF8', 1);
+        ctx.fillStyle = isBestBoss ? '#B91C1C' : '#0369A1';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(famLabel, headerTextX + famW * 0.5, headerY + 0.5);
+        headerTextX += famW + 6 * scale;
+      }
       ctx.font = `800 ${this.fs(10.2, scale, 9.5)}px ${FONT_STACK}`;
-      ctx.fillStyle = '#B45309';
+      ctx.fillStyle = isBestSelf ? '#0369A1' : '#B45309';
       ctx.textAlign = 'left';
       ctx.fillText(
-        this.truncateText(ctx, `本局最佳金句 · ${s.bestQuote.comboTitle}`, compBtnRect.x - quoteBoxRect.x - 16 * scale),
-        quoteBoxRect.x + 12 * scale,
-        quoteBoxRect.y + 18 * sv
+        this.truncateText(ctx, `本局最佳金句 · ${s.bestQuote.comboTitle}`, Math.max(40, compBtnRect.x - headerTextX - 6 * scale)),
+        headerTextX,
+        headerY
       );
 
-      // Strong typographic focal quote with subtle warm highlight wash
+      // Strong typographic focal quote with subtle family highlight wash
       const quoteStr = `『${this.truncateText(ctx, s.bestQuote.text, quoteBoxRect.w - 118 * scale)}』`;
       ctx.font = `900 ${this.fs(18.5, scale, 15)}px ${FONT_STACK}`;
       const qWidth = ctx.measureText(quoteStr).width;
-      this.fillRoundRect(ctx, quoteBoxRect.x + 11 * scale, quoteBoxRect.y + 42 * sv, Math.min(quoteBoxRect.w - 114 * scale, qWidth + 6 * scale), 10 * sv, 4 * scale, 'rgba(220, 38, 38, 0.10)');
-      ctx.fillStyle = '#D92D3A';
+      this.fillRoundRect(
+        ctx,
+        quoteBoxRect.x + 11 * scale,
+        quoteBoxRect.y + 42 * sv,
+        Math.min(quoteBoxRect.w - 114 * scale, qWidth + 6 * scale),
+        10 * sv,
+        4 * scale,
+        isBestSelf ? 'rgba(2, 132, 199, 0.11)' : 'rgba(220, 38, 38, 0.10)'
+      );
+      ctx.fillStyle = isBestSelf ? '#0369A1' : '#D92D3A';
       ctx.fillText(quoteStr, quoteBoxRect.x + 12 * scale, quoteBoxRect.y + 45 * sv);
 
       // Dashed divider separating counter-quote from subdued original Boss line
@@ -5503,7 +7303,7 @@ export class CanvasRenderer {
       ctx.fillText('本局暂未打出反杀金句', quoteBoxRect.x + 50 * scale, quoteBoxRect.y + 37 * sv);
       ctx.font = `600 ${this.fs(10.5, scale, 10)}px ${FONT_STACK}`;
       ctx.fillStyle = '#7D664E';
-      ctx.fillText('划切废字后点选主+动+标装槽，即可甩回反击！', quoteBoxRect.x + 50 * scale, quoteBoxRect.y + 62 * sv);
+      ctx.fillText('划切废字后点【老板】+ 橙色【动】字 +【！】，即可甩回反杀！', quoteBoxRect.x + 50 * scale, quoteBoxRect.y + 62 * sv);
     }
     curY += quoteBoxH + Math.round(14 * sv);
 
@@ -5532,6 +7332,30 @@ export class CanvasRenderer {
     ctx.fillRect(-8 * scale, -2.5 * scale, 16 * scale, 5 * scale);
     ctx.restore();
 
+    // Optional one-tap Next-Tier / Switch-Topic micro-CTA pill on right side of sticky hook strip
+    let hookTextMaxW = hookRect.w - 34 * scale;
+    if (s.nextTierChallenge) {
+      const cLabel = `${s.nextTierChallenge.label} ›`;
+      ctx.font = `900 ${this.fs(9.8, scale, 9)}px ${FONT_STACK}`;
+      const cBtnW = Math.round(ctx.measureText(cLabel).width + 14 * scale);
+      const cBtnH = Math.round(22 * sv);
+      const cBtnRect: Rect = {
+        x: hookRect.x + hookRect.w - cBtnW - 6 * scale,
+        y: Math.round(hookRect.y + (hookH - cBtnH) * 0.5),
+        w: cBtnW,
+        h: cBtnH,
+      };
+      const isDiffUp = s.nextTierChallenge.actionKind === 'next_diff';
+      this.fillRoundRect(ctx, cBtnRect.x, cBtnRect.y + 1.5 * scale, cBtnRect.w, cBtnRect.h, 5.5 * scale, isDiffUp ? '#065F46' : '#92400E');
+      this.fillRoundRect(ctx, cBtnRect.x, cBtnRect.y, cBtnRect.w, cBtnRect.h, 5.5 * scale, isDiffUp ? '#059669' : '#D97706');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cLabel, cBtnRect.x + cBtnRect.w * 0.5, cBtnRect.y + cBtnRect.h * 0.5 + 0.3);
+      this.pushButton(core, 'settle_next_tier', cBtnRect, () => core.executeNextTierChallenge());
+      hookTextMaxW = cBtnRect.x - (hookRect.x + 28 * scale) - 6 * scale;
+    }
+
     this.drawVectorIcon(
       ctx,
       s.nearMissUrgent ? 'warning' : 'sparkle',
@@ -5543,7 +7367,7 @@ export class CanvasRenderer {
     ctx.font = `800 ${this.fs(10.8, scale, 10)}px ${FONT_STACK}`;
     ctx.fillStyle = hookInk;
     ctx.textAlign = 'left';
-    ctx.fillText(this.truncateText(ctx, s.nearMissHook, hookRect.w - 34 * scale), hookRect.x + 28 * scale, hookRect.y + hookH * 0.5 + 0.5);
+    ctx.fillText(this.truncateText(ctx, s.nearMissHook, Math.max(40, hookTextMaxW)), hookRect.x + 28 * scale, hookRect.y + hookH * 0.5 + 0.5);
 
     // Footer Buttons anchored cleanly at bottom of card with clear gaps
     const btnH = Math.round(42 * sv);
@@ -5616,17 +7440,18 @@ export class CanvasRenderer {
       scale,
       () => core.copyBattleReportCode()
     );
+    const heroIsTutorialGrad = Boolean(s.isTutorial && s.victory && s.nextTierChallenge);
     this.drawModalButton(
       ctx,
       core,
       'settle_replay',
       { x: x2, y: mainBtnY, w: replayW, h: btnH },
-      '再来一局',
+      heroIsTutorialGrad ? '冲标准档实战' : '再来一局',
       '#E83E4C',
       '#FFFFFF',
       '#9E1F2B',
       scale,
-      () => core.startNewMatch(),
+      () => (heroIsTutorialGrad ? core.executeNextTierChallenge() : core.startNewMatch()),
       'replay'
     );
   }
@@ -5636,6 +7461,8 @@ export class CanvasRenderer {
   // =========================================================================
   private drawQuoteWallModal(ctx: CanvasRenderingContext2D, core: GameCore): void {
     const { stage, scale } = core.layout;
+    // Strict modal isolation: clear underlying Lobby/Settlement hitboxes while Almanac is open
+    core.uiButtons = [];
     ctx.fillStyle = 'rgba(20, 14, 8, 0.78)';
     ctx.fillRect(stage.x, stage.y, stage.w, stage.h);
 
@@ -5723,32 +7550,49 @@ export class CanvasRenderer {
     ctx.restore();
     this.drawVectorIcon(ctx, 'sparkle', iconBadgeX, hdrMidY, 12.5 * scale, '#D97706');
 
-    ctx.font = `900 ${this.fs(17, scale, 15)}px ${FONT_STACK}`;
+    ctx.font = `900 ${this.fs(16.5, scale, 14.5)}px ${FONT_STACK}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.fillText('工位语录墙', mx + 41 * scale, hdrMidY + 1.2 * scale);
+    ctx.fillText('职场爆梗手账', mx + 41 * scale, hdrMidY + 1.2 * scale);
     ctx.fillStyle = '#3B2818';
-    ctx.fillText('工位语录墙', mx + 41 * scale, hdrMidY);
+    ctx.fillText('职场爆梗手账', mx + 41 * scale, hdrMidY);
 
+    const bossProg = core.getBossArchiveProgress();
+    const hwProg = core.getHotwordCodexProgress();
+    const totalCollected = bossProg.unlocked + hwProg.unlocked;
+    const totalPossible = bossProg.total + hwProg.total;
+    const colPillStr = `收集 ${totalCollected}/${totalPossible}`;
+    ctx.font = `800 ${this.fs(10, scale, 9)}px ${MONO_STACK}`;
+    const colPillW = Math.round(ctx.measureText(colPillStr).width + 14 * scale);
+    const colPillH = Math.round(20 * scale);
     const closeSize = Math.round(28 * scale);
     const closeRect: Rect = { x: mx + modalW - closeSize - 11 * scale, y: Math.round(hdrMidY - closeSize * 0.5), w: closeSize, h: closeSize };
+    const colPillX = closeRect.x - colPillW - 8 * scale;
+    const colPillY = Math.round(hdrMidY - colPillH * 0.5);
+    this.fillRoundRect(ctx, colPillX, colPillY, colPillW, colPillH, colPillH * 0.5, '#FFFDF6');
+    this.strokeRoundRect(ctx, colPillX, colPillY, colPillW, colPillH, colPillH * 0.5, '#A58B65', 1.2);
+    ctx.fillStyle = '#B45309';
+    ctx.textAlign = 'center';
+    ctx.fillText(colPillStr, colPillX + colPillW * 0.5, hdrMidY + 0.4);
+
     this.fillRoundRect(ctx, closeRect.x, closeRect.y + 1.5 * scale, closeRect.w, closeRect.h, 7 * scale, '#BFA682');
     this.fillRoundRect(ctx, closeRect.x, closeRect.y, closeRect.w, closeRect.h, 7 * scale, '#FCF7EB');
     this.strokeRoundRect(ctx, closeRect.x, closeRect.y, closeRect.w, closeRect.h, 7 * scale, '#7C5C38', 1.4);
     this.drawCloseIcon(ctx, closeRect.x + closeRect.w * 0.5, closeRect.y + closeRect.h * 0.5, 12 * scale, '#4A3520');
     this.pushButton(core, 'quote_wall_close_x', closeRect, () => core.closeQuoteWall());
 
-    // 3 Journal Index Tabs: 高伤榜单 / 最新反杀 / 同事PK
-    const innerPad = Math.round(14 * scale);
+    // 4 Journal Index Tabs: 金句榜 / 老板集 / 热词典 / 同事PK
+    const innerPad = Math.round(13 * scale);
     const contentW = modalW - innerPad * 2;
-    const tabY = my + headerH + Math.round(11 * scale);
-    const tabH = Math.round(31 * scale);
-    const tabGap = Math.round(8 * scale);
-    const tabW = Math.floor((contentW - tabGap * 2) / 3);
-    const tabs: { key: 'damage' | 'recent' | 'rivals'; label: string }[] = [
-      { key: 'damage', label: '高伤榜单' },
-      { key: 'recent', label: '最新反杀' },
+    const tabY = my + headerH + Math.round(10 * scale);
+    const tabH = Math.round(30 * scale);
+    const tabGap = Math.round(6 * scale);
+    const tabW = Math.floor((contentW - tabGap * 3) / 4);
+    const tabs: { key: QuoteWallTab; label: string }[] = [
+      { key: 'damage', label: '金句榜' },
+      { key: 'bosses', label: `老板${bossProg.unlocked}/${bossProg.total}` },
+      { key: 'hotwords', label: `热词${hwProg.unlocked}/${hwProg.total}` },
       { key: 'rivals', label: '同事PK' },
     ];
     for (let i = 0; i < tabs.length; i++) {
@@ -5756,26 +7600,21 @@ export class CanvasRenderer {
       const active = core.quoteWallSort === tabs[i].key;
       const tabRad = Math.round(8 * scale);
       if (active) {
-        // Selected warm Manila-gold index tab with bottom lip & bookmark dot
         this.fillRoundRect(ctx, tr.x, tr.y + 2 * scale, tr.w, tr.h, tabRad, '#C69D38');
         const tabGrad = ctx.createLinearGradient(0, tr.y, 0, tr.y + tr.h);
         tabGrad.addColorStop(0, '#FFE899');
         tabGrad.addColorStop(1, '#F9D15C');
         this.fillRoundRect(ctx, tr.x, tr.y, tr.w, tr.h, tabRad, tabGrad);
-        this.strokeRoundRect(ctx, tr.x, tr.y, tr.w, tr.h, tabRad, '#4A3520', 1.8);
-        ctx.fillStyle = '#B45309';
-        ctx.beginPath();
-        ctx.arc(tr.x + 12 * scale, tr.y + tr.h * 0.5, 2.6 * scale, 0, Math.PI * 2);
-        ctx.fill();
+        this.strokeRoundRect(ctx, tr.x, tr.y, tr.w, tr.h, tabRad, '#4A3520', 1.7);
       } else {
         this.fillRoundRect(ctx, tr.x, tr.y + 1.5 * scale, tr.w, tr.h - 1.5 * scale, tabRad, '#F3EADF');
         this.strokeRoundRect(ctx, tr.x, tr.y + 1.5 * scale, tr.w, tr.h - 1.5 * scale, tabRad, '#CCBCA4', 1.2);
       }
-      ctx.font = `${active ? '900' : '700'} ${this.fs(12, scale, 11)}px ${FONT_STACK}`;
+      ctx.font = `${active ? '900' : '700'} ${this.fs(10.8, scale, 9.6)}px ${FONT_STACK}`;
       ctx.fillStyle = active ? '#3B2818' : '#6E5840';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(tabs[i].label, tr.x + tabW * 0.5 + (active ? 3 * scale : 0), tr.y + (active ? tr.h * 0.5 : tr.h * 0.5 + 1 * scale));
+      ctx.fillText(tabs[i].label, tr.x + tabW * 0.5, tr.y + (active ? tr.h * 0.5 : tr.h * 0.5 + 1 * scale));
       this.pushButton(core, `qw_tab_${tabs[i].key}`, tr, () => core.setQuoteWallSort(tabs[i].key));
     }
 
@@ -5794,7 +7633,249 @@ export class CanvasRenderer {
     const footerZoneH = Math.round(52 * scale);
     const listBotY = my + modalH - footerZoneH;
 
-    if (core.quoteWallSort === 'rivals') {
+    if (core.quoteWallSort === 'bosses') {
+      // Career summary ribbon at top of Boss Archive
+      const statH = Math.round(28 * scale);
+      const statRect: Rect = { x: mx + innerPad, y: listTopY, w: contentW, h: statH };
+      this.fillRoundRect(ctx, statRect.x, statRect.y, statRect.w, statRect.h, 7 * scale, '#F5EBDA');
+      this.strokeRoundRect(ctx, statRect.x, statRect.y, statRect.w, statRect.h, 7 * scale, '#D4BE9B', 1.15);
+      const favPerk = core.getFavoritePerkTitle();
+      const statStr = `累计 ${core.meta.totalMatches ?? 0} 局 · 破盾 ${core.meta.totalShieldsBroken ?? 0} 次${favPerk ? ` · 常用【${favPerk}】` : ''}`;
+      ctx.font = `800 ${this.fs(10.2, scale, 9.2)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#5C4328';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.truncateText(ctx, statStr, statRect.w - 14 * scale), statRect.x + statRect.w * 0.5, statRect.y + statH * 0.5 + 0.4);
+      listTopY += statH + Math.round(9 * scale);
+
+      const pageSize = 3;
+      const pageItems = BOSS_WAVES.slice(core.quoteWallPage * pageSize, core.quoteWallPage * pageSize + pageSize);
+      const cardGap = Math.round(9 * scale);
+      const availH = listBotY - listTopY;
+      const cardH = Math.min(Math.round(112 * scale), Math.floor((availH - cardGap * 2) / 3));
+      const archive = core.meta.bossArchive ?? {};
+
+      for (let i = 0; i < pageItems.length; i++) {
+        const w = pageItems[i];
+        const entry = archive[w.visualId];
+        const unlocked = Boolean(entry && entry.breaks > 0);
+        const profile = BOSS_ARCHIVE_PROFILES[w.visualId];
+        const cyPos = listTopY + i * (cardH + cardGap);
+        const cr: Rect = { x: mx + innerPad, y: cyPos, w: contentW, h: cardH };
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(74, 53, 32, 0.09)';
+        ctx.shadowBlur = 5 * scale;
+        ctx.shadowOffsetY = 2.5 * scale;
+        this.fillRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 10 * scale, unlocked ? '#FFFDF7' : '#F4EEE2');
+        ctx.restore();
+        this.strokeRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 10 * scale, unlocked ? '#C9B18A' : '#D5C7AE', 1.35);
+
+        // Left Boss Portrait Box (live procedural comic boss or locked silhouette)
+        const portSz = Math.min(Math.round(62 * scale), cardH - Math.round(14 * scale));
+        const portRect: Rect = {
+          x: cr.x + Math.round(9 * scale),
+          y: Math.round(cr.y + (cardH - portSz) * 0.5),
+          w: portSz,
+          h: portSz,
+        };
+        this.fillRoundRect(ctx, portRect.x, portRect.y, portRect.w, portRect.h, 9 * scale, unlocked ? '#FAF1DF' : '#E7DEC9');
+        this.strokeRoundRect(ctx, portRect.x, portRect.y, portRect.w, portRect.h, 9 * scale, unlocked ? profile.accentColor : '#BDB09B', 1.4);
+
+        if (unlocked) {
+          ctx.save();
+          this.roundRectPath(ctx, portRect.x + 1, portRect.y + 1, portRect.w - 2, portRect.h - 2, 8 * scale);
+          ctx.clip();
+          const bossDrawRect: Rect = {
+            x: portRect.x + 3 * scale,
+            y: portRect.y + 5 * scale,
+            w: portRect.w - 6 * scale,
+            h: portRect.h - 4 * scale,
+          };
+          this.drawComicBoss(ctx, bossDrawRect, w.visualId, 'shocked', core.totalTime, scale * 0.72);
+          ctx.restore();
+        } else {
+          this.drawVectorIcon(ctx, 'shield', portRect.x + portRect.w * 0.5, portRect.y + portRect.h * 0.44, 22 * scale, '#A8977D');
+          ctx.font = `900 ${this.fs(9, scale, 8.2)}px ${FONT_STACK}`;
+          ctx.fillStyle = '#8C7B63';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('未破防', portRect.x + portRect.w * 0.5, portRect.y + portRect.h * 0.78);
+        }
+
+        // Right detail column
+        const infoX = portRect.x + portRect.w + Math.round(10 * scale);
+        const infoW = cr.x + cr.w - infoX - Math.round(10 * scale);
+        const row1Y = cr.y + Math.round(cardH * 0.23);
+        const row2Y = cr.y + Math.round(cardH * 0.54);
+        const row3Y = cr.y + Math.round(cardH * 0.82);
+
+        // Status stamp pill top-right
+        const stampTxt = unlocked ? `破防 ×${entry!.breaks}` : '待收录';
+        ctx.font = `900 ${this.fs(9.6, scale, 8.8)}px ${FONT_STACK}`;
+        const stW = Math.round(ctx.measureText(stampTxt).width + 12 * scale);
+        const stH = Math.round(18 * scale);
+        const stX = cr.x + cr.w - stW - Math.round(9 * scale);
+        this.fillRoundRect(ctx, stX, row1Y - stH * 0.5, stW, stH, 5 * scale, unlocked ? '#FEF2F2' : '#ECE5D8');
+        this.strokeRoundRect(ctx, stX, row1Y - stH * 0.5, stW, stH, 5 * scale, unlocked ? '#F87171' : '#C9BBA3', 1.1);
+        ctx.fillStyle = unlocked ? '#B91C1C' : '#7D6A54';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(stampTxt, stX + stW * 0.5, row1Y + 0.3);
+
+        // Boss name + weakness chip
+        ctx.font = `900 ${this.fs(13.5, scale, 12)}px ${FONT_STACK}`;
+        ctx.fillStyle = unlocked ? '#3B2818' : '#7A6B57';
+        ctx.textAlign = 'left';
+        const nameTxt = w.bossName;
+        ctx.fillText(nameTxt, infoX, row1Y + 0.4);
+        const nameW = ctx.measureText(nameTxt).width;
+
+        const weakX = infoX + nameW + 6 * scale;
+        const weakTxt = w.weaknessTag;
+        ctx.font = `800 ${this.fs(9.2, scale, 8.4)}px ${FONT_STACK}`;
+        const weakW = Math.round(ctx.measureText(weakTxt).width + 10 * scale);
+        if (weakX + weakW < stX - 4 * scale) {
+          this.fillRoundRect(ctx, weakX, row1Y - 8 * scale, weakW, 16 * scale, 4 * scale, unlocked ? '#FFF7ED' : '#ECE5D8');
+          this.strokeRoundRect(ctx, weakX, row1Y - 8 * scale, weakW, 16 * scale, 4 * scale, unlocked ? '#FDBA74' : '#D0C2AA', 1);
+          ctx.fillStyle = unlocked ? '#C2410C' : '#857560';
+          ctx.textAlign = 'center';
+          ctx.fillText(weakTxt, weakX + weakW * 0.5, row1Y + 0.3);
+        }
+
+        // Middle quote row: personal best quote or defeat flavor
+        ctx.textAlign = 'left';
+        if (unlocked) {
+          const bestLine = entry?.bestQuote
+            ? `最强反杀：『${entry.bestQuote}』(${entry.bestDamage ?? 0}伤)`
+            : profile.defeatQuote;
+          ctx.font = `800 ${this.fs(10.6, scale, 9.5)}px ${FONT_STACK}`;
+          ctx.fillStyle = '#B91C1C';
+          ctx.fillText(this.truncateText(ctx, bestLine, infoW), infoX, row2Y + 0.3);
+        } else {
+          ctx.font = `700 ${this.fs(10.4, scale, 9.4)}px ${FONT_STACK}`;
+          ctx.fillStyle = '#8C7A62';
+          ctx.fillText(this.truncateText(ctx, `头衔：${profile.titleTag} · 击破护盾解锁破防名场面`, infoW), infoX, row2Y + 0.3);
+        }
+
+        // Bottom counter tip
+        ctx.font = `600 ${this.fs(9.6, scale, 8.8)}px ${FONT_STACK}`;
+        ctx.fillStyle = '#6E5840';
+        ctx.fillText(this.truncateText(ctx, profile.tip, infoW), infoX, row3Y + 0.3);
+      }
+    } else if (core.quoteWallSort === 'hotwords') {
+      // Progress ribbon for 24 Workplace Compound Hotwords
+      const progH = Math.round(28 * scale);
+      const progRect: Rect = { x: mx + innerPad, y: listTopY, w: contentW, h: progH };
+      this.fillRoundRect(ctx, progRect.x, progRect.y, progRect.w, progRect.h, 7 * scale, '#F5EBDA');
+      this.strokeRoundRect(ctx, progRect.x, progRect.y, progRect.w, progRect.h, 7 * scale, '#D4BE9B', 1.15);
+
+      ctx.font = `800 ${this.fs(10.2, scale, 9.2)}px ${FONT_STACK}`;
+      ctx.fillStyle = '#5C4328';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`热词点亮 ${hwProg.unlocked}/${hwProg.total}`, progRect.x + 10 * scale, progRect.y + progH * 0.5 + 0.3);
+
+      const barX = progRect.x + Math.round(104 * scale);
+      const barW = progRect.x + progRect.w - barX - Math.round(10 * scale);
+      const barH = Math.round(10 * scale);
+      const barY = Math.round(progRect.y + (progH - barH) * 0.5);
+      this.fillRoundRect(ctx, barX, barY, barW, barH, barH * 0.5, '#E4D4B8');
+      const frac = hwProg.total > 0 ? hwProg.unlocked / hwProg.total : 0;
+      if (frac > 0) {
+        this.fillRoundRect(ctx, barX, barY, Math.max(barH, barW * frac), barH, barH * 0.5, '#F59E0B');
+      }
+      listTopY += progH + Math.round(9 * scale);
+
+      // 2 cols x 4 rows = 8 tactile hotword stamp cards per page (24 total = 3 pages)
+      const pageSize = 8;
+      const pageItems = HOTWORD_CODEX_SPECS.slice(core.quoteWallPage * pageSize, core.quoteWallPage * pageSize + pageSize);
+      const colGap = Math.round(8 * scale);
+      const rowGap = Math.round(8 * scale);
+      const cardW = Math.floor((contentW - colGap) / 2);
+      const availH = listBotY - listTopY;
+      const cardH = Math.min(Math.round(80 * scale), Math.floor((availH - rowGap * 3) / 4));
+      const codex = core.meta.hotwordCodex ?? {};
+
+      for (let i = 0; i < pageItems.length; i++) {
+        const spec = pageItems[i];
+        const entry = codex[spec.word];
+        const lit = Boolean(entry && entry.count > 0);
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const cr: Rect = {
+          x: mx + innerPad + col * (cardW + colGap),
+          y: listTopY + row * (cardH + rowGap),
+          w: cardW,
+          h: cardH,
+        };
+
+        if (lit) {
+          ctx.save();
+          ctx.shadowColor = 'rgba(74, 53, 32, 0.09)';
+          ctx.shadowBlur = 4 * scale;
+          ctx.shadowOffsetY = 2 * scale;
+          this.fillRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 8 * scale, '#FFFDF7');
+          ctx.restore();
+
+          // Top category color bar clipped inside card
+          ctx.save();
+          this.roundRectPath(ctx, cr.x, cr.y, cr.w, cr.h, 8 * scale);
+          ctx.clip();
+          ctx.fillStyle = spec.accentColor;
+          ctx.fillRect(cr.x, cr.y, cr.w, Math.round(3.2 * scale));
+          ctx.restore();
+          this.strokeRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 8 * scale, '#C9B18A', 1.3);
+
+          // Category tag + count stamp top row
+          const topRowY = cr.y + Math.round(14 * scale);
+          ctx.font = `800 ${this.fs(8.4, scale, 7.8)}px ${FONT_STACK}`;
+          const catW = Math.round(ctx.measureText(spec.category).width + 8 * scale);
+          this.fillRoundRect(ctx, cr.x + 7 * scale, topRowY - 6.5 * scale, catW, 13 * scale, 3.5 * scale, spec.accentColor);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(spec.category, cr.x + 7 * scale + catW * 0.5, topRowY + 0.2);
+
+          ctx.font = `900 ${this.fs(9.2, scale, 8.4)}px ${MONO_STACK}`;
+          ctx.fillStyle = '#B45309';
+          ctx.textAlign = 'right';
+          ctx.fillText(`×${entry!.count}`, cr.x + cr.w - 7 * scale, topRowY + 0.3);
+
+          // Bold 2-char Hotword Stamp Center
+          ctx.font = `900 ${this.fs(17, scale, 14.5)}px ${FONT_STACK}`;
+          ctx.fillStyle = '#3B2818';
+          ctx.textAlign = 'center';
+          ctx.fillText(spec.word, cr.x + cr.w * 0.5, cr.y + cardH * 0.52);
+
+          // Witty workplace flavor line at bottom
+          ctx.font = `600 ${this.fs(9, scale, 8.2)}px ${FONT_STACK}`;
+          ctx.fillStyle = '#7A6247';
+          ctx.fillText(this.truncateText(ctx, spec.flavor, cr.w - 12 * scale), cr.x + cr.w * 0.5, cr.y + cardH - Math.round(11 * scale));
+        } else {
+          this.fillRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 8 * scale, '#F3ECE0');
+          ctx.save();
+          ctx.setLineDash([4 * scale, 3 * scale]);
+          this.strokeRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 8 * scale, '#C8B89E', 1.2);
+          ctx.restore();
+
+          ctx.font = `800 ${this.fs(8.4, scale, 7.8)}px ${FONT_STACK}`;
+          ctx.fillStyle = '#9C8A70';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(spec.category, cr.x + 8 * scale, cr.y + Math.round(13 * scale));
+
+          ctx.font = `900 ${this.fs(15.5, scale, 13.5)}px ${FONT_STACK}`;
+          ctx.fillStyle = '#B8A88E';
+          ctx.textAlign = 'center';
+          ctx.fillText('？ ？', cr.x + cr.w * 0.5, cr.y + cardH * 0.5);
+
+          ctx.font = `600 ${this.fs(8.8, scale, 8)}px ${FONT_STACK}`;
+          ctx.fillStyle = '#9E8D74';
+          ctx.fillText('局内打出热词解锁', cr.x + cr.w * 0.5, cr.y + cardH - Math.round(11 * scale));
+        }
+      }
+    } else if (core.quoteWallSort === 'rivals') {
       const impH = Math.round(36 * scale);
       const impRect: Rect = { x: mx + innerPad, y: listTopY, w: contentW, h: impH };
       this.drawModalButton(
@@ -6034,7 +8115,15 @@ export class CanvasRenderer {
         const iy = listTopY + topOffset + i * (itemH + itemGap);
         const ir: Rect = { x: mx + innerPad, y: iy, w: contentW, h: itemH };
         const isHighGrade = q.grade === 'SSS' || q.grade === 'S';
-        const stripeCol = q.pinned ? '#D97706' : isHighGrade ? '#D92D3A' : '#BFA885';
+        const isBossFamily = q.speakerSide === 'boss';
+        const isSelfFamily = q.speakerSide === 'self';
+        const stripeCol = q.pinned
+          ? '#D97706'
+          : isSelfFamily
+          ? '#0284C7'
+          : isBossFamily || isHighGrade
+          ? '#D92D3A'
+          : '#BFA885';
 
         // Index card paper elevation + warm cream fill
         ctx.save();
@@ -6080,19 +8169,27 @@ export class CanvasRenderer {
         ctx.fillText('生成海报', postRect.x + postW * 0.5, postRect.y + actH * 0.5 + 0.5);
         this.pushButton(core, `qw_post_${i}`, postRect, () => core.openQuotePoster(q));
 
-        // Hero Counter-Quote『...』with warm coral ink highlight swipe
+        // Hero Counter-Quote『...』with family ink highlight swipe
         const quoteAvailW = pinRect.x - (ir.x + 14 * scale) - 8 * scale;
         ctx.font = `900 ${this.fs(15.5, scale, 13)}px ${FONT_STACK}`;
         const quoteStr = `『${this.truncateText(ctx, q.text, quoteAvailW)}』`;
         const qW = Math.min(quoteAvailW, ctx.measureText(quoteStr).width);
         const quoteY = ir.y + Math.round(21 * scale);
-        this.fillRoundRect(ctx, ir.x + 12 * scale, quoteY - 5 * scale, qW + 4 * scale, 11 * scale, 3.5 * scale, 'rgba(232, 62, 76, 0.10)');
-        ctx.fillStyle = '#B91C1C';
+        this.fillRoundRect(
+          ctx,
+          ir.x + 12 * scale,
+          quoteY - 5 * scale,
+          qW + 4 * scale,
+          11 * scale,
+          3.5 * scale,
+          isSelfFamily ? 'rgba(2, 132, 199, 0.11)' : 'rgba(232, 62, 76, 0.10)'
+        );
+        ctx.fillStyle = isSelfFamily ? '#0369A1' : '#B91C1C';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(quoteStr, ir.x + 12 * scale, quoteY);
 
-        // Middle metadata chips: [151伤 [SSS]] + [画饼总监]
+        // Middle metadata chips: [151伤 [SSS]] + [反杀系 / 认命系] + [画饼总监]
         const metaY = ir.y + Math.round(45 * scale);
         const dmgTxt = `${q.damage}伤 [${q.grade}]`;
         ctx.font = `900 ${this.fs(10.5, scale, 9.5)}px ${FONT_STACK}`;
@@ -6106,9 +8203,24 @@ export class CanvasRenderer {
         ctx.textAlign = 'left';
         ctx.fillText(dmgTxt, ir.x + 19 * scale, metaY + 0.5);
 
+        let nextChipX = ir.x + 13 * scale + dmgChipW + 6 * scale;
+        if (isBossFamily || isSelfFamily) {
+          const famTxt = isBossFamily ? '反杀系' : '太极系';
+          ctx.font = `900 ${this.fs(10, scale, 9)}px ${FONT_STACK}`;
+          const famW = Math.round(ctx.measureText(famTxt).width + 11 * scale);
+          if (nextChipX + famW <= ir.x + ir.w - 12 * scale) {
+            this.fillRoundRect(ctx, nextChipX, chipTop, famW, chipH, 4.5 * scale, isBossFamily ? '#FEF2F2' : '#F0F9FF');
+            this.strokeRoundRect(ctx, nextChipX, chipTop, famW, chipH, 4.5 * scale, isBossFamily ? '#FCA5A5' : '#7DD3FC', 1);
+            ctx.fillStyle = isBossFamily ? '#B91C1C' : '#0369A1';
+            ctx.textAlign = 'left';
+            ctx.fillText(famTxt, nextChipX + 5.5 * scale, metaY + 0.5);
+            nextChipX += famW + 6 * scale;
+          }
+        }
+
         const bossTxt = q.bossName ?? '老板';
         ctx.font = `700 ${this.fs(10.5, scale, 9.5)}px ${FONT_STACK}`;
-        const bossChipX = ir.x + 13 * scale + dmgChipW + 6 * scale;
+        const bossChipX = nextChipX;
         const bossChipW = Math.min(ir.x + ir.w - 12 * scale - bossChipX, Math.round(ctx.measureText(bossTxt).width + 12 * scale));
         if (bossChipW > 28 * scale) {
           this.fillRoundRect(ctx, bossChipX, chipTop, bossChipW, chipH, 4.5 * scale, '#F4ECE0');
@@ -6154,7 +8266,8 @@ export class CanvasRenderer {
     this.drawModalButton(ctx, core, 'qw_prev', { x: mx + innerPad, y: footY, w: prevW, h: btnH }, '上一页', '#FBF7EE', COLORS.inkDark, '#BFA885', scale, () => core.setQuoteWallPage(-1, core.quoteWallSort === 'rivals' ? 3 : 4));
     this.drawModalButton(ctx, core, 'qw_next', { x: mx + modalW - prevW - innerPad, y: footY, w: prevW, h: btnH }, '下一页', '#FBF7EE', COLORS.inkDark, '#BFA885', scale, () => core.setQuoteWallPage(1, core.quoteWallSort === 'rivals' ? 3 : 4));
 
-    const pageStr = `第 ${core.quoteWallPage + 1} 页`;
+    const totalPages = core.getQuoteWallTotalPages();
+    const pageStr = `第 ${core.quoteWallPage + 1}/${totalPages} 页`;
     ctx.font = `800 ${this.fs(11.5, scale, 10.5)}px ${MONO_STACK}`;
     const pagePillW = Math.round(ctx.measureText(pageStr).width + 24 * scale);
     const pagePillH = Math.round(24 * scale);
@@ -6587,16 +8700,23 @@ export class CanvasRenderer {
     ctx.fillText(q.grade, 0, 0.5);
     ctx.restore();
 
-    // Top row of counter card: [我甩回去 pill] + comboTitle on left, tilted combat stamp on right
+    // Top row of counter card: [矛头反杀 / 以退为进 / 我甩回去 pill] + comboTitle on left, tilted combat stamp on right
+    const isPosterBoss = q.speakerSide === 'boss';
+    const isPosterSelf = q.speakerSide === 'self';
+    const posterPillText = isPosterBoss ? '矛头反杀' : isPosterSelf ? '以退为进' : '我甩回去';
+    const posterPrimary = isPosterSelf ? '#0284C7' : '#DC2626';
+    const posterInk = isPosterSelf ? '#0369A1' : '#B91C1C';
+    const posterSubInk = isPosterSelf ? '#075985' : '#991B1B';
+
     const badgeY = cntBoxY + 11 * scale;
     const pillW = Math.round(58 * scale);
     const pillH = Math.round(20 * scale);
-    this.fillRoundRect(ctx, origBoxX + 12 * scale, badgeY, pillW, pillH, 5 * scale, '#DC2626');
+    this.fillRoundRect(ctx, origBoxX + 12 * scale, badgeY, pillW, pillH, 5 * scale, posterPrimary);
     ctx.font = `900 ${this.fs(10.5, scale, 9.5)}px ${FONT_STACK}`;
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('我甩回去', origBoxX + 12 * scale + pillW * 0.5, badgeY + pillH * 0.5 + 0.5);
+    ctx.fillText(posterPillText, origBoxX + 12 * scale + pillW * 0.5, badgeY + pillH * 0.5 + 0.5);
 
     // Right tilted combat damage/grade stamp badge
     const stampTxt = `${q.damage}伤 · [${q.grade}]`;
@@ -6609,8 +8729,8 @@ export class CanvasRenderer {
     ctx.translate(stampCx, stampCy);
     ctx.rotate(-0.035);
     this.fillRoundRect(ctx, -stampW * 0.5, -stampH * 0.5, stampW, stampH, 4.5 * scale, '#FFFDF5');
-    this.strokeRoundRect(ctx, -stampW * 0.5, -stampH * 0.5, stampW, stampH, 4.5 * scale, '#DC2626', 1.3);
-    ctx.fillStyle = '#B91C1C';
+    this.strokeRoundRect(ctx, -stampW * 0.5, -stampH * 0.5, stampW, stampH, 4.5 * scale, posterPrimary, 1.3);
+    ctx.fillStyle = posterInk;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(stampTxt, 0, 0.5);
@@ -6620,7 +8740,7 @@ export class CanvasRenderer {
     const comboX = origBoxX + 12 * scale + pillW + 8 * scale;
     const comboMaxW = stampCx - stampW * 0.5 - comboX - 8 * scale;
     ctx.font = `800 ${this.fs(11.5, scale, 10.5)}px ${FONT_STACK}`;
-    ctx.fillStyle = '#991B1B';
+    ctx.fillStyle = posterSubInk;
     ctx.textAlign = 'left';
     ctx.fillText(this.truncateText(ctx, q.comboTitle, Math.max(30, comboMaxW)), comboX, badgeY + pillH * 0.5 + 0.5);
 
@@ -6635,22 +8755,37 @@ export class CanvasRenderer {
     const quoteCenterX = rect.x + rect.w * 0.5;
     const quoteCenterY = cntBoxY + Math.round(69 * scale);
 
-    // Bold warm crimson marker swipe behind the punchline
+    // Bold family marker swipe behind the punchline
     ctx.save();
     ctx.translate(quoteCenterX, quoteCenterY + 5 * scale);
     ctx.rotate(-0.014);
-    this.fillRoundRect(ctx, -Math.min(innerW - 36 * scale, quoteW + 18 * scale) * 0.5, -8 * scale, Math.min(innerW - 36 * scale, quoteW + 18 * scale), 15 * scale, 6 * scale, 'rgba(232, 62, 76, 0.12)');
+    this.fillRoundRect(
+      ctx,
+      -Math.min(innerW - 36 * scale, quoteW + 18 * scale) * 0.5,
+      -8 * scale,
+      Math.min(innerW - 36 * scale, quoteW + 18 * scale),
+      15 * scale,
+      6 * scale,
+      isPosterSelf ? 'rgba(2, 132, 199, 0.12)' : 'rgba(232, 62, 76, 0.12)'
+    );
     ctx.restore();
 
     // Small comic star accents flanking short quotes when there is ample space
     if (quoteW + 46 * scale < innerW - 24 * scale) {
       this.drawStarIcon(ctx, quoteCenterX - quoteW * 0.5 - 12 * scale, quoteCenterY - 8 * scale, 5.5 * scale, '#F59E0B', '#B45309');
-      this.drawStarIcon(ctx, quoteCenterX + quoteW * 0.5 + 12 * scale, quoteCenterY + 6 * scale, 4.5 * scale, '#E83E4C', '#9E1F2B');
+      this.drawStarIcon(
+        ctx,
+        quoteCenterX + quoteW * 0.5 + 12 * scale,
+        quoteCenterY + 6 * scale,
+        4.5 * scale,
+        isPosterSelf ? '#0284C7' : '#E83E4C',
+        isPosterSelf ? '#0369A1' : '#9E1F2B'
+      );
     }
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(185, 28, 28, 0.16)';
+    ctx.fillStyle = isPosterSelf ? 'rgba(3, 105, 161, 0.16)' : 'rgba(185, 28, 28, 0.16)';
     ctx.fillText(fittedQuote, quoteCenterX + 1 * scale, quoteCenterY + 2 * scale);
     ctx.fillStyle = '#3B2818';
     ctx.fillText(fittedQuote, quoteCenterX, quoteCenterY);

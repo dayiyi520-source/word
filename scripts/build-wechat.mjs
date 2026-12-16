@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = process.cwd();
@@ -27,6 +27,18 @@ await build({
 copyFileSync(resolve(root, 'src/wechat/game.json'), resolve(outDir, 'game.json'));
 copyFileSync(resolve(root, 'src/wechat/project.config.json'), resolve(outDir, 'project.config.json'));
 
+const optionalAssetDirs = ['audio', 'share'];
+const copiedAssets = [];
+for (const sub of optionalAssetDirs) {
+  const srcDir = resolve(root, 'public/assets', sub);
+  if (existsSync(srcDir)) {
+    const destDir = resolve(outDir, 'assets', sub);
+    mkdirSync(destDir, { recursive: true });
+    cpSync(srcDir, destDir, { recursive: true });
+    copiedAssets.push(`assets/${sub}`);
+  }
+}
+
 const bundledCode = readFileSync(outFile, 'utf8');
 const forbiddenPatterns = [
   { label: 'document.', re: /\bdocument\./ },
@@ -43,4 +55,7 @@ if (leaked.length > 0) {
 }
 
 const kb = (Buffer.byteLength(bundledCode, 'utf8') / 1024).toFixed(1);
-console.log(`[build:wechat] OK -> dist-wechat/game.js (${kb} KB), game.json, project.config.json | 0 DOM leaks`);
+const assetNote = copiedAssets.length > 0 ? ` + ${copiedAssets.join(', ')}` : ' (WebAudio synth mode)';
+console.log(
+  `[build:wechat] OK -> dist-wechat/game.js (${kb} KB), game.json, project.config.json${assetNote} | 0 DOM leaks`
+);

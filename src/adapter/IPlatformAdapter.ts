@@ -13,6 +13,9 @@ export interface SafeAreaInsets {
   bottom: number;
   left: number;
   right: number;
+  capsuleTop?: number;
+  capsuleBottom?: number;
+  capsuleLeft?: number;
 }
 
 export interface CanvasSurface {

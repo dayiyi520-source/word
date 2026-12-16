@@ -274,7 +274,9 @@ const TRACK_SPECS: Record<Exclude<BgmTrack, 'silent'>, TrackSpec> = {
 
 export class AudioSynth {
   private ctx: AudioContext | null = null;
+  private createContextFn?: () => AudioContext | null;
   private muted = false;
+  private pausedForBackground = false;
 
   // BGM Graph & Sequencer state
   private bgmBus: GainNode | null = null;
@@ -284,23 +286,65 @@ export class AudioSynth {
 
   private bgmTrack: BgmTrack = 'silent';
   private bgmMuffled = false;
-  private bgmTimerId: number | null = null;
+  private bgmTimerId: ReturnType<typeof setInterval> | null = null;
   private bgmStep = 0;
   private bgmBarSet = 0;
   private bgmNextStepTime = 0;
+
+  constructor(createContext?: () => AudioContext | null) {
+    this.createContextFn = createContext;
+  }
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
     this.updateBgmBusMix();
     if (muted) {
       this.stopBgmScheduler();
-    } else if (this.bgmTrack !== 'silent') {
+    } else if (!this.pausedForBackground && this.bgmTrack !== 'silent') {
       this.ensureBgmScheduler();
     }
   }
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public pauseForBackground(): void {
+    this.pausedForBackground = true;
+    this.stopBgmScheduler();
+    if (this.ctx && typeof this.ctx.suspend === 'function' && this.ctx.state === 'running') {
+      try {
+        const res = this.ctx.suspend();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {
+        // Ignore suspend errors on restricted runtimes
+      }
+    }
+  }
+
+  public resumeFromBackground(): void {
+    this.pausedForBackground = false;
+    if (this.muted) return;
+    if (this.ctx && typeof this.ctx.resume === 'function' && this.ctx.state === 'suspended') {
+      try {
+        const res = this.ctx.resume();
+        if (res && typeof res.then === 'function') {
+          res
+            .then(() => {
+              if (!this.pausedForBackground && !this.muted && this.bgmTrack !== 'silent') {
+                this.updateBgmBusMix();
+                this.ensureBgmScheduler();
+              }
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // Ignore resume errors
+      }
+    } else if (this.ctx && this.bgmTrack !== 'silent') {
+      this.updateBgmBusMix();
+      this.ensureBgmScheduler();
+    }
   }
 
   public setBgm(track: BgmTrack, muffled = false): void {
@@ -327,13 +371,13 @@ export class AudioSynth {
       this.updateBgmBusMix();
     }
 
-    if (!this.muted && this.ctx && this.ctx.state === 'running') {
+    if (!this.muted && !this.pausedForBackground && this.ctx && this.ctx.state === 'running') {
       this.ensureBgmScheduler();
     }
   }
 
   public playShieldBreakBgmFill(): void {
-    if (this.muted) return;
+    if (this.muted || this.pausedForBackground) return;
     this.unlock();
     const ctx = this.ctx;
     if (!ctx || !this.bgmBus) return;
@@ -365,27 +409,39 @@ export class AudioSynth {
   }
 
   public unlock(): void {
-    if (typeof window === 'undefined') return;
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-
     if (!this.ctx) {
-      this.ctx = new AudioCtx();
-      this.initBgmGraph(this.ctx);
+      if (!this.createContextFn) return;
+      try {
+        this.ctx = this.createContextFn();
+      } catch {
+        this.ctx = null;
+      }
+      if (!this.ctx) return;
+      try {
+        this.initBgmGraph(this.ctx);
+      } catch {
+        // Ignore graph init failures on limited runtimes
+      }
     }
 
-    if (this.ctx.state === 'suspended') {
-      this.ctx
-        .resume()
-        .then(() => {
-          this.updateBgmBusMix();
-          if (!this.muted && this.bgmTrack !== 'silent') {
-            this.ensureBgmScheduler();
-          }
-        })
-        .catch(() => {});
+    if (this.pausedForBackground) return;
+
+    if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+      try {
+        const res = this.ctx.resume();
+        if (res && typeof res.then === 'function') {
+          res
+            .then(() => {
+              this.updateBgmBusMix();
+              if (!this.muted && !this.pausedForBackground && this.bgmTrack !== 'silent') {
+                this.ensureBgmScheduler();
+              }
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // Ignore resume errors
+      }
     } else if (!this.muted && this.bgmTrack !== 'silent') {
       this.ensureBgmScheduler();
     }
@@ -394,7 +450,12 @@ export class AudioSynth {
   public destroy(): void {
     this.stopBgmScheduler();
     if (this.ctx) {
-      this.ctx.close().catch(() => {});
+      try {
+        const res = this.ctx.close?.();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {
+        // Ignore close errors
+      }
       this.ctx = null;
     }
     this.bgmBus = null;
@@ -409,46 +470,53 @@ export class AudioSynth {
     filter.frequency.setValueAtTime(this.bgmMuffled ? 520 : 10500, ctx.currentTime);
     filter.Q.setValueAtTime(0.7, ctx.currentTime);
 
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.setValueAtTime(-16, ctx.currentTime);
-    comp.knee.setValueAtTime(14, ctx.currentTime);
-    comp.ratio.setValueAtTime(4, ctx.currentTime);
-    comp.attack.setValueAtTime(0.004, ctx.currentTime);
-    comp.release.setValueAtTime(0.14, ctx.currentTime);
-
     const bus = ctx.createGain();
     bus.gain.setValueAtTime(this.computeTargetBgmGain(), ctx.currentTime);
 
-    // Wide cyber slapback echo for arpeggio & lead sparkle
-    const delay = ctx.createDelay(1.0);
-    delay.delayTime.setValueAtTime(0.21, ctx.currentTime);
+    // Wide cyber slapback echo for arpeggio & lead sparkle (guarded for older runtimes)
+    let delay: DelayNode | null = null;
+    if (typeof ctx.createDelay === 'function') {
+      delay = ctx.createDelay(1.0);
+      delay.delayTime.setValueAtTime(0.21, ctx.currentTime);
 
-    const delayLpf = ctx.createBiquadFilter();
-    delayLpf.type = 'lowpass';
-    delayLpf.frequency.setValueAtTime(2800, ctx.currentTime);
+      const delayLpf = ctx.createBiquadFilter();
+      delayLpf.type = 'lowpass';
+      delayLpf.frequency.setValueAtTime(2800, ctx.currentTime);
 
-    const feedback = ctx.createGain();
-    feedback.gain.setValueAtTime(0.24, ctx.currentTime);
+      const feedback = ctx.createGain();
+      feedback.gain.setValueAtTime(0.24, ctx.currentTime);
 
-    const wet = ctx.createGain();
-    wet.gain.setValueAtTime(0.22, ctx.currentTime);
+      const wet = ctx.createGain();
+      wet.gain.setValueAtTime(0.22, ctx.currentTime);
 
-    delay.connect(delayLpf);
-    delayLpf.connect(feedback);
-    feedback.connect(delay);
-    delayLpf.connect(wet);
-    wet.connect(bus);
+      delay.connect(delayLpf);
+      delayLpf.connect(feedback);
+      feedback.connect(delay);
+      delayLpf.connect(wet);
+      wet.connect(bus);
+    }
 
     bus.connect(filter);
-    filter.connect(comp);
-    comp.connect(ctx.destination);
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.setValueAtTime(-16, ctx.currentTime);
+      comp.knee.setValueAtTime(14, ctx.currentTime);
+      comp.ratio.setValueAtTime(4, ctx.currentTime);
+      comp.attack.setValueAtTime(0.004, ctx.currentTime);
+      comp.release.setValueAtTime(0.14, ctx.currentTime);
+      filter.connect(comp);
+      comp.connect(ctx.destination);
+    } else {
+      filter.connect(ctx.destination);
+    }
 
     this.bgmFilter = filter;
     this.bgmBus = bus;
     this.bgmDelay = delay;
 
-    const len = Math.max(1, Math.floor(ctx.sampleRate * 0.25));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const sampleRate = ctx.sampleRate || 44100;
+    const len = Math.max(1, Math.floor(sampleRate * 0.25));
+    const buf = ctx.createBuffer(1, len, sampleRate);
     const ch = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
       ch[i] = Math.random() * 2 - 1;
@@ -484,19 +552,19 @@ export class AudioSynth {
   }
 
   private ensureBgmScheduler(): void {
-    if (typeof window === 'undefined') return;
+    if (typeof setInterval !== 'function') return;
     if (this.bgmTimerId !== null) return;
-    if (!this.ctx || this.bgmTrack === 'silent' || this.muted) return;
+    if (!this.ctx || this.bgmTrack === 'silent' || this.muted || this.pausedForBackground) return;
 
     this.bgmNextStepTime = Math.max(this.bgmNextStepTime, this.ctx.currentTime + 0.03);
-    this.bgmTimerId = window.setInterval(() => {
+    this.bgmTimerId = setInterval(() => {
       this.scheduleBgmLookahead();
     }, 50);
   }
 
   private stopBgmScheduler(): void {
-    if (typeof window !== 'undefined' && this.bgmTimerId !== null) {
-      window.clearInterval(this.bgmTimerId);
+    if (this.bgmTimerId !== null) {
+      clearInterval(this.bgmTimerId);
       this.bgmTimerId = null;
     }
   }

@@ -4,17 +4,112 @@ import {
   BossWaveSpec,
   DynamicComboKind,
   DynamicComboMatch,
+  FiredQuoteRecord,
   GrammarRole,
+  HotwordCodexSpec,
   LongSentenceSpec,
+  RunPerkSpec,
   SemanticTone,
   ShieldWeaknessKind,
   SlotTile,
   SpeakerSide,
+  SpearheadPersonaSummary,
   SyntaxRuleMode,
   TileRole,
   WordPosTag,
   WordTileKind,
 } from './types';
+
+export const RUN_PERK_POOL: RunPerkSpec[] = [
+  {
+    id: 'boss_overkill',
+    title: '反杀加码',
+    archetype: '反杀流',
+    desc: '【老板】反杀系伤害 +22%，破盾更狠！',
+    shortTag: '反杀+22%',
+    icon: 'burst',
+    paperBg: '#FFF1F2',
+    accentColor: '#E11D48',
+    inkColor: '#881337',
+  },
+  {
+    id: 'taichi_zen',
+    title: '带薪回血',
+    archetype: '苟住流',
+    desc: '【我·苟住】额外回 +8 忍耐度，再多充 +6 反骨',
+    shortTag: '苟住+8血',
+    icon: 'coffee',
+    paperBg: '#F0F9FF',
+    accentColor: '#0284C7',
+    inkColor: '#0C4A6E',
+  },
+  {
+    id: 'fast_gild',
+    title: '快刀镀金',
+    archetype: '切字流',
+    desc: '每张卡片切 2 字即触发动词镀金，切字降速更久',
+    shortTag: '2刀镀金',
+    icon: 'scissors',
+    paperBg: '#FEFCE8',
+    accentColor: '#D97706',
+    inkColor: '#78350F',
+  },
+  {
+    id: 'hotword_crit',
+    title: '热词暴击',
+    archetype: '热词流',
+    desc: '双字热词（加班/画饼等）额外 +16 伤并 +8 反骨',
+    shortTag: '热词+16伤',
+    icon: 'flame',
+    paperBg: '#FFF7ED',
+    accentColor: '#EA580C',
+    inkColor: '#7C2D12',
+  },
+  {
+    id: 'tone_master',
+    title: '重锤反问',
+    archetype: '语气流',
+    desc: '【？】多控场减速 1.2s，【！】破盾伤害 +18%',
+    shortTag: '语气强化',
+    icon: 'bolt',
+    paperBg: '#F5F3FF',
+    accentColor: '#7C3AED',
+    inkColor: '#4C1D95',
+  },
+  {
+    id: 'rebel_surge',
+    title: '反骨狂飙',
+    archetype: '暴走流',
+    desc: '所有反骨充能 +30%，更快触发摸鱼全金爆发',
+    shortTag: '充能+30%',
+    icon: 'siren',
+    paperBg: '#FDF2F8',
+    accentColor: '#DB2777',
+    inkColor: '#831843',
+  },
+  {
+    id: 'thick_skin',
+    title: '职场厚脸皮',
+    archetype: '生存流',
+    desc: '立刻回 +20 忍耐度，且话术压底扣血 -25%',
+    shortTag: '减伤25%',
+    icon: 'shield',
+    paperBg: '#ECFDF5',
+    accentColor: '#059669',
+    inkColor: '#064E3B',
+  },
+  {
+    id: 'weakness_snipe',
+    title: '专戳痛处',
+    archetype: '精准流',
+    desc: '命中 Boss 弱点额外 +20% 伤害并回 +5 忍耐',
+    shortTag: '弱点+20%',
+    icon: 'sparkle',
+    paperBg: '#FFFBEB',
+    accentColor: '#B45309',
+    inkColor: '#78350F',
+  },
+];
 
 export interface EnemyWordTemplate {
   text: string;
@@ -201,7 +296,7 @@ export const GARBLED_GLYPHS = ['▓▒░', '※§╬', '¤ØΨ', '╳@#', '∆�
 export const TUTORIAL_SENTENCE: LongSentenceSpec = {
   fullText: '这个很简单，你今晚顺便加班搞定！',
   tokens: ['这', '个', '很', '简', '单', '，', '你', '今', '晚', '顺', '便', '加', '班', '搞', '定', '！'],
-  keywords: ['你', '搞', '定'],
+  keywords: ['加', '搞', '定'],
   chatTag: '崔主管 · 新手教学',
   lengthTier: 'medium',
   topicTags: ['rush'],
@@ -210,7 +305,7 @@ export const TUTORIAL_SENTENCE: LongSentenceSpec = {
 export const TUTORIAL_WAVE2_SENTENCE: LongSentenceSpec = {
   fullText: '画个大饼不谈钱，你先干！',
   tokens: ['画', '个', '大', '饼', '不', '谈', '钱', '，', '你', '先', '干', '！'],
-  keywords: ['饼', '你', '干'],
+  keywords: ['画', '饼', '干'],
   chatTag: '画饼总监 · 实战教学',
   lengthTier: 'short',
   topicTags: ['pie'],
@@ -967,6 +1062,279 @@ export const WORKPLACE_LONG_SENTENCES: LongSentenceSpec[] = [
     lengthTier: 'long',
     topicTags: ['layoff', 'blame'],
   },
+  // === 扩展高能职场话术库（覆盖全部 11 话题 × 三档长度，强动词可反杀/可太极） ===
+  {
+    fullText: '先垫付发票，下季度统一报销！',
+    tokens: ['先', '垫', '付', '发', '票', '，', '下', '季', '度', '报', '！'],
+    keywords: ['垫', '报'],
+    chatTag: '财务群 · 报销通知',
+    lengthTier: 'short',
+    topicTags: ['pie', 'annual_bonus_negotiation'],
+  },
+  {
+    fullText: '给我调一版五彩斑斓的黑！',
+    tokens: ['给', '我', '调', '五', '彩', '斑', '斓', '黑', '！'],
+    keywords: ['调', '黑'],
+    chatTag: '画饼总监 · 审美指导',
+    lengthTier: 'short',
+    topicTags: ['rush', 'pie'],
+  },
+  {
+    fullText: '周末团建算福利，别提调休！',
+    tokens: ['周', '末', '团', '建', '算', '福', '利', '，', '别', '休', '！'],
+    keywords: ['休', '算'],
+    chatTag: '行政群 · 团建接龙',
+    lengthTier: 'short',
+    topicTags: ['friday', 'holiday_shift'],
+  },
+  {
+    fullText: '这需求很简单，AI十分钟就写完！',
+    tokens: ['需', '求', '简', '单', '，', '十', '分', '钟', '写', '完', '！'],
+    keywords: ['写', '完'],
+    chatTag: '崔主管 · 降维催活',
+    lengthTier: 'short',
+    topicTags: ['rush', 'eleven_eleven_rush'],
+  },
+  {
+    fullText: '口头表扬一次，年终奖明年补！',
+    tokens: ['口', '头', '夸', '一', '次', '，', '奖', '金', '明', '年', '补', '！'],
+    keywords: ['补', '夸'],
+    chatTag: '画饼总监 · 激励会',
+    lengthTier: 'short',
+    topicTags: ['pie', 'annual_bonus_negotiation'],
+  },
+  {
+    fullText: '别问为什么，先对齐颗粒度！',
+    tokens: ['别', '问', '为', '啥', '，', '先', '对', '齐', '颗', '粒', '度', '！'],
+    keywords: ['问', '齐'],
+    chatTag: '甩锅副总 · 战略会',
+    lengthTier: 'short',
+    topicTags: ['blame', 'mid_year_review'],
+  },
+  {
+    fullText: '试用期先降薪，转正看你表现！',
+    tokens: ['试', '用', '期', '降', '薪', '，', '转', '正', '看', '表', '现', '！'],
+    keywords: ['降', '薪'],
+    chatTag: '冷面HR · 入职谈薪',
+    lengthTier: 'short',
+    topicTags: ['graduation_job_hunt', 'pie'],
+  },
+  {
+    fullText: '下班前把周报凑满三千字交！',
+    tokens: ['下', '班', '前', '周', '报', '凑', '满', '三', '千', '字', '交', '！'],
+    keywords: ['交', '凑'],
+    chatTag: '崔主管 · 周五例行',
+    lengthTier: 'short',
+    topicTags: ['friday', 'kpi_season'],
+  },
+  {
+    fullText: '大家要有狼性，别老盯着下班点！',
+    tokens: ['大', '家', '要', '有', '狼', '性', '，', '别', '盯', '下', '班', '点', '！'],
+    keywords: ['盯', '班'],
+    chatTag: '催命老板 · 鸡血群',
+    lengthTier: 'medium',
+    topicTags: ['friday', 'pie'],
+  },
+  {
+    fullText: '你先找个抓手，把底层逻辑闭环！',
+    tokens: ['你', '先', '找', '抓', '手', '，', '把', '底', '层', '逻', '辑', '闭', '环', '！'],
+    keywords: ['找', '闭'],
+    chatTag: '甩锅副总 · 黑话赋能',
+    lengthTier: 'medium',
+    topicTags: ['blame', 'mid_year_review'],
+  },
+  {
+    fullText: '大促通宵保底，公司请喝一杯奶茶！',
+    tokens: ['大', '促', '通', '宵', '保', '底', '，', '公', '司', '请', '喝', '奶', '茶', '！'],
+    keywords: ['保', '喝', '请'],
+    chatTag: '催命老板 · 双十一动员',
+    lengthTier: 'medium',
+    topicTags: ['eleven_eleven_rush', 'pie'],
+  },
+  {
+    fullText: '国庆排你值三天班，工资按平时算！',
+    tokens: ['国', '庆', '排', '你', '值', '三', '天', '，', '工', '资', '平', '时', '算', '！'],
+    keywords: ['值', '算', '排'],
+    chatTag: '行政群 · 排班表',
+    lengthTier: 'medium',
+    topicTags: ['holiday_shift', 'blame'],
+  },
+  {
+    fullText: '这次绩效打C不是你差，是名额不够！',
+    tokens: ['绩', '效', '打', 'C', '不', '是', '你', '差', '，', '是', '名', '额', '少', '！'],
+    keywords: ['打', '少', '不'],
+    chatTag: '冷面HR · 绩效面谈',
+    lengthTier: 'medium',
+    topicTags: ['kpi_season', 'layoff'],
+  },
+  {
+    fullText: '甲方爸爸又要改回第一版，今晚重做！',
+    tokens: ['甲', '方', '又', '要', '改', '回', '初', '版', '，', '今', '晚', '重', '做', '！'],
+    keywords: ['改', '重', '做'],
+    chatTag: '崔主管 · 紧急返工',
+    lengthTier: 'medium',
+    topicTags: ['rush', 'friday'],
+  },
+  {
+    fullText: '先上车后补票，合同明年再签吧！',
+    tokens: ['先', '上', '车', '后', '补', '票', '，', '合', '同', '明', '年', '签', '！'],
+    keywords: ['签', '补'],
+    chatTag: '画饼总监 · 合作群',
+    lengthTier: 'medium',
+    topicTags: ['pie', 'graduation_job_hunt'],
+  },
+  {
+    fullText: '年终奖折成内部消费券，赶紧领吧！',
+    tokens: ['年', '终', '奖', '折', '消', '费', '券', '，', '你', '赶', '紧', '领', '！'],
+    keywords: ['折', '领'],
+    chatTag: '催命老板 · 福利发放',
+    lengthTier: 'medium',
+    topicTags: ['annual_bonus_negotiation', 'pie'],
+  },
+  {
+    fullText: '年中复盘你要主动反思，别甩锅客观！',
+    tokens: ['年', '中', '复', '盘', '你', '多', '反', '思', '，', '别', '甩', '锅', '客', '观', '！'],
+    keywords: ['甩', '反', '思'],
+    chatTag: '甩锅副总 · 复盘会',
+    lengthTier: 'medium',
+    topicTags: ['mid_year_review', 'blame'],
+  },
+  {
+    fullText: '应届生别谈薪资，我教你本事就够赚！',
+    tokens: ['应', '届', '生', '别', '谈', '薪', '，', '我', '教', '你', '本', '事', '赚', '！'],
+    keywords: ['谈', '教', '赚'],
+    chatTag: '画饼总监 · 校招宣讲',
+    lengthTier: 'medium',
+    topicTags: ['graduation_job_hunt', 'pie'],
+  },
+  {
+    fullText: '这版设计不够大气，再放大logo试试？',
+    tokens: ['这', '版', '不', '够', '大', '气', '，', '再', '放', '大', '试', '试', '？'],
+    keywords: ['放', '试', '？'],
+    chatTag: '催命老板 · 深夜批注',
+    lengthTier: 'medium',
+    topicTags: ['rush', 'friday'],
+  },
+  {
+    fullText: '部门预算全砍了，但指标今年要翻倍！',
+    tokens: ['部', '门', '预', '算', '全', '砍', '，', '指', '标', '今', '年', '翻', '倍', '！'],
+    keywords: ['砍', '翻'],
+    chatTag: '甩锅副总 · 年度OKR',
+    lengthTier: 'medium',
+    topicTags: ['kpi_season', 'mid_year_review'],
+  },
+  {
+    fullText: '春节在家别闲着，随时待命回客户消息！',
+    tokens: ['春', '节', '在', '家', '别', '闲', '，', '随', '时', '待', '命', '回', '消', '息', '！'],
+    keywords: ['闲', '回'],
+    chatTag: '崔主管 · 假期群',
+    lengthTier: 'medium',
+    topicTags: ['holiday_shift', 'rush'],
+  },
+  {
+    fullText: '你每天准点下班，是不是工作量不饱和？',
+    tokens: ['你', '准', '点', '下', '班', '，', '是', '不', '是', '活', '不', '饱', '和', '？'],
+    keywords: ['不', '班', '？'],
+    chatTag: '冷面HR · 考勤预警',
+    lengthTier: 'medium',
+    topicTags: ['friday', 'kpi_season'],
+  },
+  {
+    fullText: '大促零点不许回家，全员睡行军床盯盘！',
+    tokens: ['零', '点', '不', '许', '回', '家', '，', '全', '员', '睡', '床', '盯', '盘', '！'],
+    keywords: ['睡', '盯', '回'],
+    chatTag: '催命老板 · 战时指挥',
+    lengthTier: 'medium',
+    topicTags: ['eleven_eleven_rush', 'rush'],
+  },
+  {
+    fullText: '公司给你赋能成长，你倒计较那点加班费？',
+    tokens: ['公', '司', '给', '你', '赋', '能', '，', '你', '计', '较', '加', '班', '费', '？'],
+    keywords: ['赋', '计', '？'],
+    chatTag: '画饼总监 · 谈心室',
+    lengthTier: 'medium',
+    topicTags: ['pie', 'annual_bonus_negotiation'],
+  },
+  {
+    fullText: '这项目成了算团队功劳，黄了你全权负责！',
+    tokens: ['项', '目', '成', '了', '算', '团', '队', '，', '黄', '了', '你', '全', '权', '背', '锅', '！'],
+    keywords: ['背', '算', '黄'],
+    chatTag: '甩锅副总 · 权责划分',
+    lengthTier: 'long',
+    topicTags: ['blame', 'mid_year_review'],
+  },
+  {
+    fullText: '降本增效先停发下午茶，年终奖等上市再分！',
+    tokens: ['降', '本', '增', '效', '停', '发', '茶', '，', '年', '终', '奖', '等', '上', '市', '再', '分', '！'],
+    keywords: ['停', '分', '等'],
+    chatTag: '催命老板 · 全员信',
+    lengthTier: 'long',
+    topicTags: ['layoff', 'annual_bonus_negotiation', 'pie'],
+  },
+  {
+    fullText: '周五五点五十九拉个对齐会，不准早退请假！',
+    tokens: ['五', '点', '五', '十', '九', '拉', '会', '，', '谁', '都', '不', '准', '早', '退', '请', '假', '！'],
+    keywords: ['拉', '退', '请'],
+    chatTag: '崔主管 · 周五伏击',
+    lengthTier: 'long',
+    topicTags: ['friday', 'rush'],
+  },
+  {
+    fullText: '试用期差三天不给转正，还想拿补偿做梦吧！',
+    tokens: ['试', '用', '差', '三', '天', '不', '转', '正', '，', '想', '拿', '赔', '偿', '你', '做', '梦', '！'],
+    keywords: ['转', '赔', '拿'],
+    chatTag: '冷面HR · 谈话纪要',
+    lengthTier: 'long',
+    topicTags: ['graduation_job_hunt', 'layoff'],
+  },
+  {
+    fullText: '双十一通宵连轴转三天，熬不住就是没格局！',
+    tokens: ['双', '十', '一', '连', '轴', '转', '三', '天', '，', '熬', '不', '住', '就', '是', '没', '格', '局', '！'],
+    keywords: ['熬', '转', '不'],
+    chatTag: '催命老板 · 大促督战',
+    lengthTier: 'long',
+    topicTags: ['eleven_eleven_rush', 'kpi_season'],
+  },
+  {
+    fullText: '绩效强制分布必须垫底一个，你主动扛一下！',
+    tokens: ['绩', '效', '强', '制', '垫', '底', '一', '个', '，', '你', '主', '动', '扛', '一', '下', '！'],
+    keywords: ['扛', '垫', '强'],
+    chatTag: '甩锅副总 · 绩效沟通',
+    lengthTier: 'long',
+    topicTags: ['kpi_season', 'blame', 'layoff'],
+  },
+  {
+    fullText: '五一调休不算加班费，能为公司值守是你的福报！',
+    tokens: ['五', '一', '调', '休', '不', '算', '钱', '，', '值', '守', '是', '你', '的', '福', '报', '！'],
+    keywords: ['值', '休', '算'],
+    chatTag: '催命老板 · 假期动员',
+    lengthTier: 'long',
+    topicTags: ['holiday_shift', 'pie'],
+  },
+  {
+    fullText: '你把别人离职留下的活全接了，工资明年再聊！',
+    tokens: ['别', '人', '离', '职', '活', '你', '全', '接', '，', '工', '资', '明', '年', '再', '聊', '！'],
+    keywords: ['接', '聊', '离'],
+    chatTag: '冷面HR · 岗位合并',
+    lengthTier: 'long',
+    topicTags: ['layoff', 'annual_bonus_negotiation'],
+  },
+  {
+    fullText: '年中述职PPT不够震撼，今晚熬夜重画三十页！',
+    tokens: ['年', '中', '述', '职', '不', '震', '撼', '，', '今', '晚', '熬', '夜', '重', '画', '三', '十', '页', '！'],
+    keywords: ['画', '熬', '重'],
+    chatTag: '画饼总监 · 述职指导',
+    lengthTier: 'long',
+    topicTags: ['mid_year_review', 'rush'],
+  },
+  {
+    fullText: '公司现在最困难，你自愿降薪两成共克时艰吧！',
+    tokens: ['公', '司', '困', '难', '你', '自', '愿', '降', '薪', '，', '一', '起', '共', '克', '时', '艰', '！'],
+    keywords: ['降', '薪', '克'],
+    chatTag: '催命老板 · 闭门会',
+    lengthTier: 'long',
+    topicTags: ['layoff', 'annual_bonus_negotiation', 'blame'],
+  },
 ];
 
 const PUNCT_SET = new Set(['，', '。', '！', '？', '！！！']);
@@ -990,8 +1358,78 @@ const CONNECTOR_CHAR_SET = new Set([
   '，', '。', '？', '顺', '便', '再', '就', '并', '但', '而', '只', '嘛', '的', '呢',
 ]);
 
+// 高频职场双字动词热词：掉落时自动合成为更宽、更有喜剧冲击力的双字词块（如「老板加班！」「老板画饼！」）
+export const WORKPLACE_COMPOUND_VERBS: ReadonlySet<string> = new Set([
+  '加班', '画饼', '背锅', '甩锅', '改稿', '裁员', '复盘', '对齐', '闭环', '赋能',
+  '发钱', '加薪', '降薪', '通宵', '开会', '汇报', '冲刺', '躺平', '摸鱼', '跑路',
+  '买单', '兜底', '顶上', '搞定', '重做', '润色', '排期', '上线', '扛住', '请客',
+  '签字', '报销', '打卡', '下班', '休假', '放假', '涨薪', '分红', '发奖', '抓紧',
+  '落实', '推进', '优化', '内卷', '垫付', '自费', '补班', '值班', '驻场', '出差',
+  '加急', '返工', '重写', '拉齐', '梳理', '拆解', '打磨', '跟进', '交付', '补录',
+  '签收', '背调', '约谈', '谈钱', '谈薪', '发券', '团建', '干杯', '表演', '宣讲',
+  '站台', '抢修', '救火', '收尾', '善后', '抗压', '熬夜', '盯紧', '盯盘', '连麦',
+  '上台', '吃饼', '给钱', '结账', '发薪', '涨钱', '停薪', '扣钱', '罚款', '赶工',
+  '脑暴', '重改', '全改', '重来', '重画', '重排', '离职', '辞退', '解雇', '辞职',
+  '转岗', '待岗', '降级', '降职', '扣薪', '停发', '缓发', '推迟', '延期', '加码',
+  '派活', '分担', '承担', '担责', '追责', '问责', '认账', '检讨', '反思', '自查',
+  '表态', '站队', '奉献', '牺牲', '吃亏', '吃苦', '拼搏', '奋斗', '突击', '死磕',
+  '硬扛', '顶住', '撑住', '稳住', '转正', '晋升', '提拔', '升职', '算账', '对账',
+  '结清', '批假', '请假', '调休', '补休', '摆烂', '划水', '干活', '交差', '交稿',
+  '过审', '过会', '拍板', '立项', '验收', '封板', '压测', '发版', '联调', '沟通',
+  '协调', '同步', '确认', '核对', '核销', '审批', '洗脑', '谈心', '劝退', '买断',
+  '赔偿', '仲裁', '举报', '维权', '退群', '加练', '补写', '补发', '补签', '连轴',
+  '全删', '砍掉', '划掉', '裁掉', '删掉', '吞掉', '推掉', '扛下', '拿下', '吃下',
+  '干完', '做完', '改完', '写完', '跑完', '清零', '归零', '翻倍', '减半', '打折',
+  '拖欠', '扣发', '挪用', '克扣', '透支', '压榨', '白干', '白嫖', '贴钱', '倒贴',
+]);
+
+export interface MergedBannerTokenSpec {
+  text: string;
+  isCompound: boolean;
+  isKeywordHint: boolean;
+}
+
+export function mergeCompoundTokens(
+  rawTokens: string[],
+  keywords: string[]
+): MergedBannerTokenSpec[] {
+  const result: MergedBannerTokenSpec[] = [];
+  let i = 0;
+  while (i < rawTokens.length) {
+    if (i + 1 < rawTokens.length) {
+      const a = rawTokens[i];
+      const b = rawTokens[i + 1];
+      const pair = a + b;
+      if (
+        a !== '不' &&
+        b !== '不' &&
+        !PUNCT_SET.has(a) &&
+        !PUNCT_SET.has(b) &&
+        WORKPLACE_COMPOUND_VERBS.has(pair)
+      ) {
+        result.push({
+          text: pair,
+          isCompound: true,
+          isKeywordHint: keywords.includes(a) || keywords.includes(b) || keywords.includes(pair),
+        });
+        i += 2;
+        continue;
+      }
+    }
+    const ch = rawTokens[i];
+    result.push({
+      text: ch,
+      isCompound: false,
+      isKeywordHint: keywords.includes(ch),
+    });
+    i += 1;
+  }
+  return result;
+}
+
 export function classifyCharPos(ch: string): WordPosTag {
   if (PUNCT_SET.has(ch)) return 'PUNCT';
+  if (WORKPLACE_COMPOUND_VERBS.has(ch)) return 'VERB';
   if (SUB_CHAR_SET.has(ch)) return 'SUB';
   return 'VERB';
 }
@@ -1018,6 +1456,34 @@ export const MENTION_ALL_SENTENCES: LongSentenceSpec[] = [
     chatTag: '@全体成员 · 老板急催',
     specialKind: 'mention_all',
   },
+  {
+    fullText: '@全体成员，立刻进会议室脑暴复盘！',
+    tokens: ['立', '刻', '进', '会', '议', '室', '，', '脑', '暴', '复', '盘', '到', '明', '早', '！'],
+    keywords: ['进', '盘', '暴'],
+    chatTag: '@全体成员 · 深夜拉会',
+    specialKind: 'mention_all',
+  },
+  {
+    fullText: '@全体成员，本周末取消休息全员冲刺！',
+    tokens: ['本', '周', '末', '取', '消', '休', '息', '，', '全', '员', '加', '班', '冲', '刺', '！'],
+    keywords: ['消', '休', '冲'],
+    chatTag: '@全体成员 · 战时令',
+    specialKind: 'mention_all',
+  },
+  {
+    fullText: '@全体成员，看到消息三秒内回复收到！',
+    tokens: ['看', '到', '消', '息', '三', '秒', '内', '，', '立', '马', '回', '复', '收', '到', '！'],
+    keywords: ['回', '收', '看'],
+    chatTag: '@全体成员 · 夺命点名',
+    specialKind: 'mention_all',
+  },
+  {
+    fullText: '@全体成员，客户推翻方案全组通宵返工！',
+    tokens: ['客', '户', '推', '翻', '方', '案', '，', '全', '组', '通', '宵', '返', '工', '！'],
+    keywords: ['翻', '返', '推'],
+    chatTag: '@全体成员 · 红色预警',
+    specialKind: 'mention_all',
+  },
 ];
 
 export const RECALL_BOMB_SENTENCES: LongSentenceSpec[] = [
@@ -1033,6 +1499,34 @@ export const RECALL_BOMB_SENTENCES: LongSentenceSpec[] = [
     tokens: ['那', '个', '锅', '，', '今', '天', '全', '部', '归', '你', '背', '！'],
     keywords: ['归', '你', '锅'],
     chatTag: '崔主管 · 撤回中',
+    specialKind: 'recalling',
+  },
+  {
+    fullText: '撤回中...其实根本没打算发年终奖！',
+    tokens: ['其', '实', '根', '本', '没', '打', '算', '，', '发', '那', '笔', '奖', '金', '！'],
+    keywords: ['发', '算', '奖'],
+    chatTag: '画饼总监 · 撤回中',
+    specialKind: 'recalling',
+  },
+  {
+    fullText: '撤回中...发错群了，下周先优化他！',
+    tokens: ['发', '错', '群', '了', '，', '下', '周', '优', '先', '裁', '掉', '他', '！'],
+    keywords: ['裁', '发', '错'],
+    chatTag: '冷面HR · 撤回中',
+    specialKind: 'recalling',
+  },
+  {
+    fullText: '撤回中...刚拍板的锅我可不认账！',
+    tokens: ['刚', '拍', '板', '的', '锅', '，', '我', '可', '死', '活', '不', '认', '账', '！'],
+    keywords: ['认', '拍', '锅'],
+    chatTag: '甩锅副总 · 撤回中',
+    specialKind: 'recalling',
+  },
+  {
+    fullText: '撤回中...加班费我顺手划掉了！',
+    tokens: ['上', '月', '加', '班', '费', '，', '我', '刚', '顺', '手', '划', '掉', '了', '！'],
+    keywords: ['划', '掉', '费'],
+    chatTag: '催命老板 · 撤回中',
     specialKind: 'recalling',
   },
 ];
@@ -1123,61 +1617,220 @@ export const SPEAKER_SIDE_TILES: Array<{
   { text: '！', posTag: 'PUNCT', speakerSide: 'neutral', isPunct: true },
 ];
 
-export function classifySpeakerSide(ch: string, isBossSentenceSource = false): SpeakerSide {
-  if (ch === '我' || ch === '咱' || ch === '咱们') return 'self';
-  if (ch === '老板' || ch === '你' || ch === '他' || ch === '主管' || ch === '领导') return isBossSentenceSource ? 'self' : 'boss';
+const SELF_SIDE_SET = new Set(['我', '咱', '咱们', '我们', '本人']);
+const BOSS_SIDE_SET = new Set(['老板', '你', '他', '主管', '领导', '总监', '甲方', '公司']);
+
+/**
+ * 玩家发言视角的矛头归属分类：
+ * 入反击句槽后由玩家向老板回怼，故「我/咱」指向自己（self），「老板/你/主管/领导」指向老板（boss）。
+ */
+export function classifySpeakerSide(ch: string): SpeakerSide {
+  if (SELF_SIDE_SET.has(ch)) return 'self';
+  if (BOSS_SIDE_SET.has(ch)) return 'boss';
   return 'neutral';
+}
+
+/**
+ * 矛头机制双系招式数值调参表（所有数值为 [PLACEHOLDER]，待纸面验证与 A/B 实测后定型）
+ * - 反杀系（boss）：绝杀反扣 / 灵魂反问 / 重锤破盾
+ * - 认命系（self）：带薪摸鱼 / 阴阳反问 / 彻底摆烂
+ */
+export const SPEAKER_SIDE_TUNING = {
+  // === 反杀系（矛头指老板） ===
+  mirrorOverkill: {
+    // [CALIBRATED v1] 老板 + (金词 或 双动作) + 语气：最高爆发 + 破盾 + 打断（3字金词基础~94 / 弱点~146）
+    bonusDamage: 38,
+    damageMult: 1.5,
+    shieldBonusDamage: 42,
+    interruptBanner: true,
+    slowArenaSec: 2.2,
+    healEndurance: 0,
+    rebelEnergyBonus: 6,
+    shakePower: 15,
+  },
+  mirrorQuestion: {
+    // [CALIBRATED v1] 老板 + 动作 + ？：偏打断击退 + 全场减速（3字基础~69 / 弱点~107），命中「怕反问 / 怕甩锅」
+    bonusDamage: 30,
+    damageMult: 1.42,
+    shieldBonusDamage: 34,
+    interruptBanner: true,
+    slowArenaSec: 2.6,
+    healEndurance: 0,
+    rebelEnergyBonus: 0,
+    shakePower: 11,
+  },
+  mirrorExclaim: {
+    // [CALIBRATED v1] 老板 + 动作 + ！/其他：偏高伤强破盾（3字基础~80 / 弱点~124），命中「怕甩锅 / 怕发疯」
+    bonusDamage: 36,
+    damageMult: 1.5,
+    shieldBonusDamage: 40,
+    interruptBanner: false,
+    slowArenaSec: 1.2,
+    healEndurance: 0,
+    rebelEnergyBonus: 0,
+    shakePower: 13,
+  },
+  // === 太极/以退为进系（矛头指自己：苟住回血 + 降速 + 蓄反骨） ===
+  selfDeluxe: {
+    // [CALIBRATED v1] 我 + (金词 或 双动作) + 语气：带薪蓄力（高回忍耐+12 + 3.6s降速 + 反骨+8）
+    bonusDamage: 14,
+    damageMult: 1.15,
+    shieldBonusDamage: 16,
+    interruptBanner: false,
+    slowArenaSec: 3.6,
+    healEndurance: 12,
+    rebelEnergyBonus: 8,
+    shakePower: 8,
+  },
+  selfQuestion: {
+    // [CALIBRATED v1] 我 + 动作 + ？：装傻反问（回忍耐+6 + 打断降速 + 反骨+3，双中「怕反问 / 怕摸鱼」）
+    bonusDamage: 16,
+    damageMult: 1.2,
+    shieldBonusDamage: 20,
+    interruptBanner: true,
+    slowArenaSec: 2.6,
+    healEndurance: 6,
+    rebelEnergyBonus: 3,
+    shakePower: 8,
+  },
+  selfExclaim: {
+    // [CALIBRATED v1] 我 + 动作 + ！/其他：以退为进（强回忍耐+10 + 3.2s强降速 + 反骨+4），命中「怕摸鱼」
+    bonusDamage: 12,
+    damageMult: 1.12,
+    shieldBonusDamage: 14,
+    interruptBanner: false,
+    slowArenaSec: 3.2,
+    healEndurance: 10,
+    rebelEnergyBonus: 4,
+    shakePower: 7,
+  },
+} as const;
+
+export function getSpeakerSidePreviewHint(
+  slots: (SlotTile | null)[],
+  _mode: SyntaxRuleMode
+): string | null {
+  const filled = slots.filter((t): t is SlotTile => t !== null);
+  const sideTokens = filled.filter((t) => t.speakerSide === 'self' || t.speakerSide === 'boss');
+  const uniqueSides = new Set(sideTokens.map((t) => t.speakerSide));
+  if (uniqueSides.size > 1) {
+    return '「我」和「老板」矛头冲突（已走词性兜底）';
+  }
+  if (uniqueSides.size === 1) {
+    const hasAction = filled.some((t) => t.posTag === 'VERB' && t.speakerSide !== 'boss' && t.speakerSide !== 'self');
+    const hasTone = filled.some((t) => t.posTag === 'PUNCT');
+    if (!hasAction) return '还差句子里的橙色【动】字';
+    if (!hasTone) return '补个语气：【！】破盾或【？】打断';
+    return null;
+  }
+  return '点「老板」硬刚反杀，或点「我」太极苟住';
 }
 
 function evaluateSpeakerSideCombo(
   filled: SlotTile[],
-  mode: SyntaxRuleMode
+  _mode: SyntaxRuleMode
 ): DynamicComboMatch | null {
-  if (mode === 'easy_formal') return null;
-
   const sideTokens = filled.filter((t) => t.speakerSide === 'self' || t.speakerSide === 'boss');
-  if (sideTokens.length === 0 || sideTokens.length > 1) return null;
+  // 同阵营去重（例如「老板 + 你 + 搞 + ！」同属 boss 阵营，视为单一明确矛头，不再误判兜底）
+  const uniqueSides = new Set(sideTokens.map((t) => t.speakerSide));
+  if (uniqueSides.size !== 1) return null;
 
   const side = sideTokens[0].speakerSide;
-  const hasAction = filled.some((t) => t.posTag === 'VERB' && t.speakerSide !== 'boss');
+  const actionTokens = filled.filter((t) => t.posTag === 'VERB' && t.speakerSide !== 'boss' && t.speakerSide !== 'self');
   const hasTone = filled.some((t) => t.posTag === 'PUNCT');
-  if (!hasAction || !hasTone) return null;
+  if (actionTokens.length === 0 || !hasTone) return null;
+
+  const hasQuestion = filled.some((t) => t.text === '？');
+  const hasPowerBoost =
+    actionTokens.length >= 2 || filled.some((t) => t.isKeyword && !t.isFakeGold);
 
   if (side === 'boss') {
+    if (hasPowerBoost) {
+      const cfg = SPEAKER_SIDE_TUNING.mirrorOverkill;
+      return {
+        kind: 'mirror_reversal',
+        speakerSide: 'boss',
+        title: '反杀·绝杀反扣',
+        effectLabel: '反杀系 · 金词/双动爆发 + 破盾打断',
+        color: '#D92D3A',
+        accentColor: '#FEE2E2',
+        icon: 'burst',
+        bonusDamage: cfg.bonusDamage,
+        damageMult: cfg.damageMult,
+        shieldBonusDamage: cfg.shieldBonusDamage,
+        repeatCount: 0,
+        interruptBanner: cfg.interruptBanner,
+        slowArenaSec: cfg.slowArenaSec,
+        healEndurance: cfg.healEndurance,
+        rebelEnergyBonus: cfg.rebelEnergyBonus,
+        shakePower: cfg.shakePower,
+      };
+    }
+    const cfg = hasQuestion ? SPEAKER_SIDE_TUNING.mirrorQuestion : SPEAKER_SIDE_TUNING.mirrorExclaim;
     return {
       kind: 'mirror_reversal',
-      title: '镜像反杀',
-      effectLabel: '矛头=老板 + 动 + 标 · 高伤破盾反转',
+      speakerSide: 'boss',
+      title: hasQuestion ? '反杀·灵魂反问' : '反杀·重锤破盾',
+      effectLabel: hasQuestion
+        ? '反杀系 · 反问打断 + 击退减速'
+        : '反杀系 · 高伤破盾 + 强力反转',
       color: '#E83E4C',
       accentColor: '#FEE2E2',
-      icon: 'bolt',
-      bonusDamage: 32,
-      damageMult: 1.45,
-      shieldBonusDamage: 36,
+      icon: hasQuestion ? 'bolt' : 'shield',
+      bonusDamage: cfg.bonusDamage,
+      damageMult: cfg.damageMult,
+      shieldBonusDamage: cfg.shieldBonusDamage,
       repeatCount: 0,
-      interruptBanner: true,
-      slowArenaSec: 2.5,
-      healEndurance: 0,
-      shakePower: 12,
-    };
-  } else {
-    return {
-      kind: 'self_abasement',
-      title: '认命摆烂',
-      effectLabel: '矛头=我 + 动 + 标 · 回血减压 + 降速',
-      color: '#16A34A',
-      accentColor: '#DCFCE7',
-      icon: 'coffee',
-      bonusDamage: 14,
-      damageMult: 1.15,
-      shieldBonusDamage: 16,
-      repeatCount: 0,
-      interruptBanner: false,
-      slowArenaSec: 3.0,
-      healEndurance: 8,
-      shakePower: 7,
+      interruptBanner: cfg.interruptBanner,
+      slowArenaSec: cfg.slowArenaSec,
+      healEndurance: cfg.healEndurance,
+      rebelEnergyBonus: cfg.rebelEnergyBonus,
+      shakePower: cfg.shakePower,
     };
   }
+
+  if (hasPowerBoost) {
+    const cfg = SPEAKER_SIDE_TUNING.selfDeluxe;
+    return {
+      kind: 'self_abasement',
+      speakerSide: 'self',
+      title: '太极·带薪蓄力',
+      effectLabel: `以退为进 · 忍耐+${cfg.healEndurance} & 反骨+${cfg.rebelEnergyBonus}`,
+      color: '#0369A1',
+      accentColor: '#E0F2FE',
+      icon: 'coffee',
+      bonusDamage: cfg.bonusDamage,
+      damageMult: cfg.damageMult,
+      shieldBonusDamage: cfg.shieldBonusDamage,
+      repeatCount: 0,
+      interruptBanner: cfg.interruptBanner,
+      slowArenaSec: cfg.slowArenaSec,
+      healEndurance: cfg.healEndurance,
+      rebelEnergyBonus: cfg.rebelEnergyBonus,
+      shakePower: cfg.shakePower,
+    };
+  }
+  const cfg = hasQuestion ? SPEAKER_SIDE_TUNING.selfQuestion : SPEAKER_SIDE_TUNING.selfExclaim;
+  return {
+    kind: 'self_abasement',
+    speakerSide: 'self',
+    title: hasQuestion ? '太极·装傻反问' : '太极·以退为进',
+    effectLabel: hasQuestion
+      ? `以退为进 · 忍耐+${cfg.healEndurance} & 反问打断`
+      : `以退为进 · 忍耐+${cfg.healEndurance} & 降速蓄怒`,
+    color: '#0284C7',
+    accentColor: '#E0F2FE',
+    icon: hasQuestion ? 'bolt' : 'coffee',
+    bonusDamage: cfg.bonusDamage,
+    damageMult: cfg.damageMult,
+    shieldBonusDamage: cfg.shieldBonusDamage,
+    repeatCount: 0,
+    interruptBanner: cfg.interruptBanner,
+    slowArenaSec: cfg.slowArenaSec,
+    healEndurance: cfg.healEndurance,
+    rebelEnergyBonus: cfg.rebelEnergyBonus,
+    shakePower: cfg.shakePower,
+  };
 }
 
 export function evaluateSentenceCombo(
@@ -1190,13 +1843,10 @@ export function evaluateSentenceCombo(
   const filled = slots.filter((t): t is SlotTile => t !== null);
   if (filled.length === 0) return null;
 
-  const sideCombo = evaluateSpeakerSideCombo(filled, mode);
-  if (sideCombo) return sideCombo;
-
   const allowThree = mode === 'normal_three' || mode === 'hard_all';
   const allowSlacker = mode === 'hard_all';
 
-  // 1. Check 连环暴击: same VERB repeated >= 2 times + exclamation mark '！' (Normal & Hard)
+  // 1. Check 连环暴击 first so intentional repeated-verb bursts are never hijacked
   const verbCounts = new Map<string, number>();
   let maxVerbRepeat = 0;
   for (const t of filled) {
@@ -1235,6 +1885,30 @@ export function evaluateSentenceCombo(
     return posSeq.indexOf(tagB, idxA + 1) !== -1;
   };
 
+  // 1.5 Preserve explicit inverted retort (标+主+动, e.g. ？+老板+改) for retort weakness & Aha moment
+  if (allowThree && firstPos === 'PUNCT' && hasOrderedAfterStart('SUB', 'VERB')) {
+    return {
+      kind: 'inverted_retort',
+      title: '反问扎心',
+      effectLabel: '标+主+动 · 反问打断 + 额外破盾',
+      color: '#7C3AED',
+      accentColor: '#F3E8FF',
+      icon: 'bolt',
+      bonusDamage: 24,
+      damageMult: 1.28,
+      shieldBonusDamage: 34,
+      repeatCount: 0,
+      interruptBanner: true,
+      slowArenaSec: 2.0,
+      healEndurance: 0,
+      shakePower: 10,
+    };
+  }
+
+  // 1.8 P0 Speaker-Side Intent Combo (镜像反杀 / 认命摆烂) — checked before generic formal/flexible fallback
+  const sideCombo = evaluateSpeakerSideCombo(filled, mode);
+  if (sideCombo) return sideCombo;
+
   // 2. Check 正装怼人: 主 + 动 + 标 (All difficulties)
   if (firstPos === 'SUB' && hasOrderedAfterStart('VERB', 'PUNCT')) {
     return {
@@ -1252,26 +1926,6 @@ export function evaluateSentenceCombo(
       slowArenaSec: 0,
       healEndurance: 0,
       shakePower: 9,
-    };
-  }
-
-  // 3. Check 反问扎心: 标 + 主 + 动 (Normal & Hard)
-  if (allowThree && firstPos === 'PUNCT' && hasOrderedAfterStart('SUB', 'VERB')) {
-    return {
-      kind: 'inverted_retort',
-      title: '反问扎心',
-      effectLabel: '标+主+动 · 反问打断 + 额外破盾',
-      color: '#7C3AED',
-      accentColor: '#F3E8FF',
-      icon: 'bolt',
-      bonusDamage: 24,
-      damageMult: 1.28,
-      shieldBonusDamage: 34,
-      repeatCount: 0,
-      interruptBanner: true,
-      slowArenaSec: 2.0,
-      healEndurance: 0,
-      shakePower: 10,
     };
   }
 
@@ -1298,20 +1952,20 @@ export function evaluateSentenceCombo(
   // 5. Base fallback with rule-openness aware guidance
   let nextHint =
     mode === 'easy_formal'
-      ? '本档仅开正装句：按【主→动→标】拼句'
+      ? '矛头(老板/我) + 句子【动】字 + 语气(！/？)'
       : mode === 'normal_three'
-      ? '未成句 · 试试 正装 / 反问 / 同动×2+！'
-      : '未成句(刮痧) · 凑四大句式+复合词伤翻倍';
+      ? '未成句 · 试试 矛头反杀 / 反问 / 同动×2+！'
+      : '未成句(刮痧) · 凑矛头反杀或复合词伤翻倍';
 
   if (mode === 'easy_formal') {
     if (!posSeq.includes('SUB')) {
-      nextHint = '先点蓝色【主】字（如「你」）';
-    } else if (firstPos === 'SUB' && !posSeq.includes('VERB')) {
-      nextHint = '再点橙色【动】字（如「搞」）';
-    } else if (firstPos === 'SUB' && posSeq.includes('VERB') && !posSeq.includes('PUNCT')) {
-      nextHint = '最后点紫色【标】「！」成句';
+      nextHint = '先点下方「老板」反杀或「我」苟住';
+    } else if (!posSeq.includes('VERB')) {
+      nextHint = '再点句子里的橙色【动】字（如「搞」）';
+    } else if (!posSeq.includes('PUNCT')) {
+      nextHint = '最后点下方【！】破盾或【？】打断';
     } else if (firstPos !== 'SUB') {
-      nextHint = '轻松仅开正装句：退回先放【主】字';
+      nextHint = '点已装字退回，按【矛头+动作+语气】拼句';
     }
   } else {
     if (firstPos === 'SUB' && !posSeq.includes('VERB')) {
@@ -1433,21 +2087,29 @@ export const WEAKNESS_TELL_QUOTES: Record<ShieldWeaknessKind, string[]> = {
     '“这事从头到尾不是我经手，谁负责的自己站出来！”',
     '“大方向我拍过板了，落地翻车纯粹是下面执行不行！”',
     '“别往管理层头上扯，先反省是不是你自己没对齐！”',
+    '“我是做战略赋能的，具体背锅环节你自己兜底！”',
+    '“这问题明明在执行层，怎么还能绕回我头上？”',
   ],
   retort: [
     '“按我说的流程跑就行，少在群里问这问那！”',
     '“你是在质疑我的专业判断？执行力都去哪了？”',
     '“不要总反问为什么，先干完再说！”',
+    '“闭嘴执行就行，哪来那么多‘为什么’和问号！”',
+    '“我定的方案不需要讨论，别拿问题来顶撞我！”',
   ],
   madness: [
     '“在工作群里发什么感叹号！注意你的情绪稳定！”',
     '“成年人要体面沟通，大喊大叫解决不了任何需求！”',
     '“把标点收一收，冷静复盘才像个成熟职场人！”',
+    '“声音大就有理了？把那些吓人的感叹号给我撤了！”',
+    '“职场最忌讳情绪化发疯，有事不能平心静气加班吗？”',
   ],
   slacker: [
     '“才几点就想着下班走人？一点拼搏精神都没有！”',
     '“整天算加班费和调休，公司没亏待过你吧！”',
     '“准点跑路还想拿年终奖？今天需求必须过夜！”',
+    '“别在我眼皮底下带薪摸鱼，茶水间一待半小时像话吗！”',
+    '“人家都在自愿内卷，就你天天琢磨准点打卡溜号！”',
   ],
 };
 
@@ -1455,6 +2117,9 @@ export const WEAKNESS_BLUFF_QUOTES: string[] = [
   '“哼，就这？隔靴搔痒，吓唬谁呢！”',
   '“这套话术对我免疫，再猜猜我怕什么！”',
   '“没戳到点子上，接着改需求吧你！”',
+  '“哈哈，这点火力连我护盾的油漆都没刮花！”',
+  '“嘴皮子练得不错，可惜完全没打中要害！”',
+  '“就凭这句还想反客为主？再回去复盘十年吧！”',
 ];
 
 export function checkShieldWeakness(
@@ -1468,7 +2133,13 @@ export function checkShieldWeakness(
   if (weakness === 'blame') {
     return (
       combo?.kind === 'formal_pierce' ||
-      filled.some((t) => ['你', '改', '搞', '做', '完', '发', '跑', '顶', '帮', '归', '背', '担'].includes(t.text))
+      combo?.kind === 'mirror_reversal' ||
+      filled.some(
+        (t) =>
+          t.speakerSide === 'boss' ||
+          t.isCompound ||
+          ['你', '老板', '改', '搞', '做', '完', '发', '跑', '顶', '帮', '归', '背', '担'].includes(t.text)
+      )
     );
   }
   if (weakness === 'madness') {
@@ -1479,7 +2150,12 @@ export function checkShieldWeakness(
   }
   return (
     combo?.kind === 'slacker_chill' ||
-    filled.some((t) => ['不', '走', '下', '班', '钱', '嘛', '吧', '睡', '赔'].includes(t.text))
+    combo?.kind === 'self_abasement' ||
+    filled.some(
+      (t) =>
+        t.speakerSide === 'self' ||
+        ['不', '走', '下', '班', '钱', '嘛', '吧', '睡', '赔'].includes(t.text)
+    )
   );
 }
 
@@ -1487,7 +2163,8 @@ export function getWeaknessProgressHint(
   weakness: ShieldWeaknessKind,
   combo: DynamicComboMatch | null,
   filled: SlotTile[],
-  revealed = true
+  revealed = true,
+  speakerEnabled = false
 ): { hit: boolean; hint: string } {
   const hit = checkShieldWeakness(weakness, combo, filled);
   if (hit) {
@@ -1496,15 +2173,27 @@ export function getWeaknessProgressHint(
   if (!revealed) {
     return { hit: false, hint: '识破线索：观察老板口癖试探出招' };
   }
+  if (speakerEnabled) {
+    switch (weakness) {
+      case 'blame':
+        return { hit: false, hint: '怕甩锅：老板+动作+语气' };
+      case 'retort':
+        return { hit: false, hint: '怕反问：补「？」打断' };
+      case 'madness':
+        return { hit: false, hint: '怕发疯：补「！」破盾' };
+      case 'slacker':
+        return { hit: false, hint: '怕摸鱼：我+动作+语气' };
+    }
+  }
   switch (weakness) {
     case 'blame':
-      return { hit: false, hint: '差「你/搞」或 主+动+标' };
+      return { hit: false, hint: '差「老板/你/搞」或 主+动+标' };
     case 'retort':
       return { hit: false, hint: '差「？」或 标+主+动' };
     case 'madness':
       return { hit: false, hint: '差「！」或 同动+！' };
     case 'slacker':
-      return { hit: false, hint: '差「不/走/下/班」或 动+主+标' };
+      return { hit: false, hint: '差「我/走/下/班」或 动+主+标' };
   }
 }
 
@@ -1524,6 +2213,8 @@ export const BOSS_ARCHETYPES: Record<
       '“先别谈涨薪，公司期权将来翻十倍！”',
       '“年轻人要看长远，格局打开一点嘛！”',
       '“这单做成，年底给你升高级专员！”',
+      '“我把你当核心骨干培养，谈钱多伤感情！”',
+      '“上市敲钟那天，绝对少不了你那一口！”',
     ],
   },
   supervisor_cui: {
@@ -1538,6 +2229,8 @@ export const BOSS_ARCHETYPES: Record<
       '“发你消息怎么不回？在线等，马上要！”',
       '“客户催了三遍了，现在立刻马上改完！”',
       '“先按这个跑一版，十分钟后开会对齐！”',
+      '“不难吧？顺手把隔壁那三页也一起改了！”',
+      '“别下班了，老板刚又有新灵感，快上线！”',
     ],
   },
   vp_blame: {
@@ -1552,6 +2245,8 @@ export const BOSS_ARCHETYPES: Record<
       '“这事虽然是我定的，但执行问题在你们！”',
       '“我只看结果，过程你自己去和隔壁对齐！”',
       '“大家都是一个团队，有问题先各自反思！”',
+      '“底层逻辑我都搭好了，怎么落地还能翻车？”',
+      '“抓手没找准、颗粒度没对齐，这锅得你背！”',
     ],
   },
   ceo_friday: {
@@ -1566,6 +2261,8 @@ export const BOSS_ARCHETYPES: Record<
       '“周末不强制加班，但周一早上必须交！”',
       '“才六点就想走？大家再留半小时头脑风暴！”',
       '“五点五十发个新需求，辛苦周末顺便看下！”',
+      '“周六团建算公司福利，不准请假也不调休！”',
+      '“年轻人要有点狼性，准点打卡像什么样子！”',
     ],
   },
   hr_layoff: {
@@ -1580,6 +2277,8 @@ export const BOSS_ARCHETYPES: Record<
       '“不是你不够优秀，是业务线暂时不需要了。”',
       '“主动提离职简历更好看，今天把字签了吧！”',
       '“补偿方案已经很人性化了，别让彼此难看。”',
+      '“降本增效是全员共识，希望你理解公司难处。”',
+      '“这期绩效强制分布，你先顾全大局扛一下吧。”',
     ],
   },
 };
@@ -1603,6 +2302,14 @@ export const BOSS_DISPATCH_QUOTES: string[] = [
   '“能者多劳嘛，顺手全做完吧！”',
   '“大家辛苦顶一下，年底发红包！”',
   '“再拉长半小时会，别急着走！”',
+  '“给我调个五彩斑斓的黑，感觉到位就行！”',
+  '“这需求AI都能写，你怎么还没交？”',
+  '“先垫付发票，下个季度走完流程就报！”',
+  '“把周报凑满三千字，下班前发大群！”',
+  '“先上车后补票，合同细节回头再说！”',
+  '“别光低头干活，要抬头对齐颗粒度！”',
+  '“部门预算砍半，但目标今年得翻倍！”',
+  '“大家留下来吃份泡面，今晚直接上线！”',
 ];
 
 export const BOSS_HIT_QUOTES: string[] = [
@@ -1610,6 +2317,10 @@ export const BOSS_HIT_QUOTES: string[] = [
   '“我不是那个意思！！”',
   '“怎么把话原封不动甩回来了？！”',
   '“咳…你这字是跟谁学的？！”',
+  '“慢着！群里这么多人你别乱截图拼字啊！”',
+  '“嘶——我刚才的话有这么好拆吗？！”',
+  '“你这是职场文字狱！我要找HR评理！”',
+  '“哎哟！我画的饼怎么砸回我自己脸上了？！”',
 ];
 
 export const BOSS_FLUSTERED_QUOTES: string[] = [
@@ -1617,6 +2328,10 @@ export const BOSS_FLUSTERED_QUOTES: string[] = [
   '“等、等一下，你听我解释…咳！”',
   '“这不合规程！你、你别胡乱引用！”',
   '“额…我刚才好像口误了，不算！”',
+  '“别、别再切了！我原话都被你拆成顺口溜了！”',
+  '“等等！这句不算会议纪要，快撤回！”',
+  '“我、我心跳怎么有点快…先暂停对齐！”',
+  '“谁教你的断句？！我半天组织不出下一句了！”',
 ];
 
 export const BOSS_PRESSING_QUOTES: string[] = [
@@ -1624,6 +2339,162 @@ export const BOSS_PRESSING_QUOTES: string[] = [
   '“快撑不住了吧？要不要直接写辞职信？”',
   '“才这点压力就顶不住？明天怎么带团队！”',
   '“别硬撑了，现在的年轻人真是一届不如一届！”',
+  '“忍耐度见底了吧？今晚的周报可还没写完呢！”',
+  '“看你手忙脚乱的，这期绩效C稳稳留给你了！”',
+  '“这就扛不住了？大促通宵可还在后头呢！”',
+  '“行不行啊，不行趁早体面优化算了！”',
 ];
+
+export const BOSS_MIRROR_REVERSAL_QUOTES: string[] = [
+  '“？这活明明我派给你的，怎么反手成我干了？！”',
+  '“等一下！你怎么拿我的原话堵我的嘴？！”',
+  '“喂喂喂！解释权怎么突然归你了？！”',
+  '“嘶…你小子把矛头调转得也太快了吧？！”',
+  '“不是…我让你背锅，你怎么顺手扣我头上了？！”',
+  '“凭什么让我改？！我可是发号施令的老板啊！”',
+  '“好家伙，拿我刚发的群消息反杀我本人是吧？！”',
+  '“救命！大群里全看见了，我这张老脸往哪搁？！”',
+  '“怎么每句话加个‘老板’就全冲我来了？犯规！！”',
+];
+
+export const BOSS_SELF_ABASEMENT_QUOTES: string[] = [
+  '“你答应得这么痛快，我反而有点心里发毛…”',
+  '“行行行，看你先接住了先给你缓两秒！”',
+  '“嘴上说我来干，转头就开始带薪蓄力？我台词全卡壳了！”',
+  '“咳…这招以退为进，倒让我一时不知怎么催你！”',
+  '“你这软绵绵一拳打在棉花上，我一肚子火全憋回去了！”',
+  '“喂！你一边回‘我来’一边悠哉喝茶，是在攒大招吧？！”',
+  '“怎么突然开始跟我打太极了？我的PUA节奏全乱了！”',
+  '“行吧行吧，看你这么‘积极’，节奏先放慢一点…”',
+  '“表面乖乖听话，暗地里回血蓄反骨…你是职场老狐狸吧？！”',
+];
+
+/**
+ * 根据本局反杀系（boss）与太极系（self）出招比例，生成结算页「倾向称号彩蛋」
+ */
+export function evaluateSpearheadPersona(
+  quotes: FiredQuoteRecord[]
+): SpearheadPersonaSummary | undefined {
+  let bossCount = 0;
+  let selfCount = 0;
+  for (const q of quotes) {
+    if (q.speakerSide === 'boss') bossCount += 1;
+    else if (q.speakerSide === 'self') selfCount += 1;
+  }
+  const total = bossCount + selfCount;
+  if (total === 0) return undefined;
+
+  if (bossCount >= 4 && selfCount === 0) {
+    return {
+      bossCount,
+      selfCount,
+      title: '职场逆反王',
+      tagline: '全程矛头焊死老板，一句软话都没服过！',
+      dominant: 'boss',
+    };
+  }
+  if (bossCount > selfCount) {
+    return {
+      bossCount,
+      selfCount,
+      title: '嘴替反贼',
+      tagline: '以其人之道还治老板，解释权牢牢握在手里！',
+      dominant: 'boss',
+    };
+  }
+  if (selfCount >= 3 && bossCount === 0) {
+    return {
+      bossCount,
+      selfCount,
+      title: '带薪大师',
+      tagline: '以退为进把老板整不会了，苟血蓄反骨拉满！',
+      dominant: 'self',
+    };
+  }
+  if (selfCount > bossCount) {
+    return {
+      bossCount,
+      selfCount,
+      title: '职场太极手',
+      tagline: '先苟住回血攒反骨再加倍奉还，工位生存学满分！',
+      dominant: 'self',
+    };
+  }
+  return {
+    bossCount,
+    selfCount,
+    title: '太极影帝',
+    tagline: '硬刚反杀与以退为进左右互搏，老板CPU当场过载！',
+    dominant: 'balanced',
+  };
+}
+
+export const HOTWORD_CODEX_SPECS: HotwordCodexSpec[] = [
+  // 反卷系 (6)
+  { word: '加班', category: '反卷', flavor: '谁提加班谁留到最后', accentColor: '#DC2626' },
+  { word: '下班', category: '反卷', flavor: '到点打卡谁也拦不住', accentColor: '#DC2626' },
+  { word: '调休', category: '反卷', flavor: '把欠我的周末双倍还来', accentColor: '#DC2626' },
+  { word: '通宵', category: '反卷', flavor: '熬夜通宵请老板亲自带头', accentColor: '#DC2626' },
+  { word: '补班', category: '反卷', flavor: '周末补班直接反弹回去', accentColor: '#DC2626' },
+  { word: '值班', category: '反卷', flavor: '排班表反手写上老板大名', accentColor: '#DC2626' },
+  // 搞钱系 (6)
+  { word: '谈钱', category: '搞钱', flavor: '少谈情怀先谈真金白银', accentColor: '#D97706' },
+  { word: '发钱', category: '搞钱', flavor: '年底红包立刻原地兑现', accentColor: '#D97706' },
+  { word: '加薪', category: '搞钱', flavor: '干活可以先把涨幅签了', accentColor: '#D97706' },
+  { word: '降薪', category: '搞钱', flavor: '降本增效先从高管裁起', accentColor: '#D97706' },
+  { word: '赔偿', category: '搞钱', flavor: 'N+1一分不能少依法算清', accentColor: '#D97706' },
+  { word: '翻倍', category: '搞钱', flavor: '目标翻倍工资也得翻倍', accentColor: '#D97706' },
+  // 黑话系 (6)
+  { word: '对齐', category: '黑话', flavor: '先跟老板对齐一下颗粒度', accentColor: '#0284C7' },
+  { word: '复盘', category: '黑话', flavor: '这锅谁拍的板就复谁的盘', accentColor: '#0284C7' },
+  { word: '闭环', category: '黑话', flavor: '甩活甩回本人达成完美闭环', accentColor: '#0284C7' },
+  { word: '赋能', category: '黑话', flavor: '嘴上赋能不如发奖金实在', accentColor: '#0284C7' },
+  { word: '优化', category: '黑话', flavor: '把废话连篇的流程先优化了', accentColor: '#0284C7' },
+  { word: '搞定', category: '黑话', flavor: '很简单那老板您亲自搞定', accentColor: '#0284C7' },
+  // 反画饼系 (6)
+  { word: '画饼', category: '反画饼', flavor: '特大号画饼原路拍回脸上', accentColor: '#7C3AED' },
+  { word: '背锅', category: '反画饼', flavor: '黑锅焊死绝不替人扛着', accentColor: '#7C3AED' },
+  { word: '甩锅', category: '反画饼', flavor: '太极推手把锅丝滑甩回去', accentColor: '#7C3AED' },
+  { word: '摸鱼', category: '反画饼', flavor: '带薪摸鱼回血蓄满反骨槽', accentColor: '#7C3AED' },
+  { word: '放假', category: '反画饼', flavor: '立刻批假拒绝假装团建', accentColor: '#7C3AED' },
+  { word: '裁员', category: '反画饼', flavor: '谈话录音拉满直接反将一军', accentColor: '#7C3AED' },
+];
+
+export const BOSS_ARCHIVE_PROFILES: Record<
+  BossVisualId,
+  { titleTag: string; defeatQuote: string; tip: string; accentColor: string }
+> = {
+  supervisor_cui: {
+    titleTag: '连环催单王',
+    defeatQuote: '“等等！怎么今晚顺便加班的变成我自己了？！”',
+    tip: '弱点【怕甩锅】：用「老板 + 动 + ！」硬刚反扣护盾最快。',
+    accentColor: '#DC2626',
+  },
+  director_pie: {
+    titleTag: '精神画饼大师',
+    defeatQuote: '“嘶…这大饼砸回我脸上怎么还带暴击的？！”',
+    tip: '弱点【怕反问】：用【？】打断话术顺便击退全屏下压。',
+    accentColor: '#D97706',
+  },
+  vp_blame: {
+    titleTag: '甩锅太极宗师',
+    defeatQuote: '“我只是让你对齐一下，怎么把锅全扣我头上了？！”',
+    tip: '弱点【怕发疯】：抓双字热词或切字镀金打出高爆连击。',
+    accentColor: '#7C3AED',
+  },
+  ceo_friday: {
+    titleTag: '周五加会狂魔',
+    defeatQuote: '“你答应得这么痛快…怎么反倒自己回满血蓄满怒了？！”',
+    tip: '弱点【怕摸鱼】：善用「我·苟住」回血降速，攒满反骨爆发！',
+    accentColor: '#0284C7',
+  },
+  hr_layoff: {
+    titleTag: '体面优化专员',
+    defeatQuote: '“别、别录音了！N+1 我这就按最高标准给你批！”',
+    tip: '弱点【怕反问】：优先划碎乱码与撤回炸弹，再反问破盾！',
+    accentColor: '#BE123C',
+  },
+};
+
 
 

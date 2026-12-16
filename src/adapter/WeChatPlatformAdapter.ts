@@ -1,4 +1,4 @@
-import { BgmTrack, SoundName } from '../engine/AudioSynth';
+import { AudioSynth, BgmTrack, SoundName } from '../engine/AudioSynth';
 import { RewardedAdPlacement, RewardedAdResult } from '../game/types';
 import {
   CanvasInfo,
@@ -34,13 +34,18 @@ interface WxAudioInstance {
 
 export interface WeChatAdapterOptions {
   audioBasePath?: string;
+  /** 默认 true：使用 wx.createWebAudioContext() 实时合成 BGM/音效，无需外部 MP3 资源 */
+  useSynthAudio?: boolean;
   shareTitle?: string;
+  shareImageUrl?: string;
   rewardedAdUnitId?: string | Partial<Record<RewardedAdPlacement, string>>;
+  /** 未配置真实广告位 ID 时是否允许画布内体验模拟（默认：未配置 adUnitId 时为 true，配置后为 false） */
+  allowSimulatedAdFallback?: boolean;
 }
 
 /**
  * 微信小游戏平台适配器（WeChat Mini Game Adapter）
- * 零 DOM 依赖，直接对接 wx.createCanvas / wx.onTouch* / wx.setStorageSync / wx.createInnerAudioContext。
+ * 零 DOM 依赖，直接对接 wx.createCanvas / wx.onTouch* / wx.setStorageSync / wx.createWebAudioContext。
  * 迁移至微信小游戏入口 game.ts 时，只需实例化 new WeChatPlatformAdapter() 注入 GameCore 即可。
  */
 export class WeChatPlatformAdapter implements IPlatformAdapter {
@@ -62,12 +67,15 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
   private activeTouchId: number | null = null;
   private muted = false;
   private currentBgm: BgmTrack = 'silent';
+  private useSynthAudio: boolean;
+  private synth: AudioSynth | null = null;
   private bgmAudio: WxAudioInstance | null = null;
   private sfxPool = new Map<SoundName, WxAudioInstance>();
   private audioBasePath: string;
   private shareTitle: string;
   private shareImageUrl?: string;
   private rewardedAdUnitId?: string | Partial<Record<RewardedAdPlacement, string>>;
+  private allowSimulatedAdFallback: boolean;
   private rewardedAdPool = new Map<string, {
     load(): Promise<void>;
     show(): Promise<void>;
@@ -83,14 +91,35 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
   private onWxTouchEnd?: (e: WxTouchEvent) => void;
   private onWxResize?: (res: { windowWidth: number; windowHeight: number }) => void;
   private onWxHide?: () => void;
+  private onWxShow?: () => void;
+  private onWxAudioInterruptionBegin?: () => void;
+  private onWxAudioInterruptionEnd?: () => void;
 
   constructor(options: WeChatAdapterOptions = {}) {
     if (typeof wx === 'undefined') {
       throw new Error('WeChatPlatformAdapter requires wx Mini Game runtime');
     }
     this.audioBasePath = options.audioBasePath ?? 'assets/audio';
+    this.useSynthAudio = options.useSynthAudio ?? true;
     this.shareTitle = options.shareTitle ?? '《字面意思》把老板的话原封不动甩回去！';
+    this.shareImageUrl = options.shareImageUrl;
     this.rewardedAdUnitId = options.rewardedAdUnitId;
+    this.allowSimulatedAdFallback =
+      options.allowSimulatedAdFallback ?? !this.hasConfiguredAdUnit(options.rewardedAdUnitId);
+
+    if (this.useSynthAudio && typeof wx.createWebAudioContext === 'function') {
+      this.synth = new AudioSynth(() =>
+        typeof wx.createWebAudioContext === 'function' ? wx.createWebAudioContext() : null
+      );
+    }
+
+    try {
+      if (typeof wx.setInnerAudioOption === 'function') {
+        wx.setInnerAudioOption({ obeyMuteSwitch: true });
+      }
+    } catch {
+      // Ignore on unsupported runtimes
+    }
 
     this.canvas = wx.createCanvas() as CanvasSurface;
     const context = this.canvas.getContext('2d', { alpha: false });
@@ -101,7 +130,15 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
 
     this.syncSystemMetrics();
     this.bindWeChatEvents();
-    this.setupShareConfig(this.shareTitle);
+    this.setupShareConfig(this.shareTitle, this.shareImageUrl);
+  }
+
+  private hasConfiguredAdUnit(
+    unit?: string | Partial<Record<RewardedAdPlacement, string>>
+  ): boolean {
+    if (!unit) return false;
+    if (typeof unit === 'string') return unit.trim().length > 0;
+    return Object.values(unit).some((v) => typeof v === 'string' && v.trim().length > 0);
   }
 
   public getCanvas(): CanvasInfo {
@@ -186,7 +223,12 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
   }
 
   public playSound(name: SoundName): void {
-    if (this.muted || typeof wx.createInnerAudioContext !== 'function') return;
+    if (this.muted) return;
+    if (this.synth) {
+      this.synth.play(name);
+      return;
+    }
+    if (typeof wx.createInnerAudioContext !== 'function') return;
     try {
       let clip = this.sfxPool.get(name);
       if (!clip) {
@@ -205,6 +247,10 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
 
   public setBgm(track: BgmTrack, muffled = false): void {
     this.currentBgm = track;
+    if (this.synth) {
+      this.synth.setBgm(track, muffled);
+      return;
+    }
     if (typeof wx.createInnerAudioContext !== 'function') return;
     try {
       if (track === 'silent') {
@@ -230,11 +276,19 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
   }
 
   public playShieldBreakBgmFill(): void {
+    if (this.muted) return;
+    if (this.synth) {
+      this.synth.playShieldBreakBgmFill();
+      return;
+    }
     this.playSound('victory');
   }
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (this.synth) {
+      this.synth.setMuted(muted);
+    }
     if (this.bgmAudio) {
       this.bgmAudio.volume = muted ? 0 : 0.6;
       if (muted) this.bgmAudio.pause();
@@ -247,7 +301,7 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
   }
 
   public preloadAudio(path: string): Promise<void> {
-    if (typeof wx.createInnerAudioContext !== 'function') {
+    if (this.synth || typeof wx.createInnerAudioContext !== 'function') {
       return Promise.resolve();
     }
     try {
@@ -504,10 +558,12 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
   public showRewardedAd(placement: RewardedAdPlacement): Promise<RewardedAdResult> {
     const unitId =
       typeof this.rewardedAdUnitId === 'string'
-        ? this.rewardedAdUnitId
-        : this.rewardedAdUnitId?.[placement];
+        ? this.rewardedAdUnitId.trim()
+        : this.rewardedAdUnitId?.[placement]?.trim();
+    const fallbackReason = this.allowSimulatedAdFallback ? 'simulate_in_canvas' : 'ad_unavailable';
+
     if (!unitId || typeof wx.createRewardedVideoAd !== 'function') {
-      return Promise.resolve({ rewarded: false, reason: 'simulate_in_canvas' });
+      return Promise.resolve({ rewarded: false, reason: fallbackReason });
     }
 
     return new Promise((resolve) => {
@@ -518,7 +574,7 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
           if (ad) this.rewardedAdPool.set(unitId, ad);
         }
         if (!ad) {
-          resolve({ rewarded: false, reason: 'simulate_in_canvas' });
+          resolve({ rewarded: false, reason: fallbackReason });
           return;
         }
         let settled = false;
@@ -530,6 +586,7 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
           if (settled) return;
           settled = true;
           cleanup();
+          this.resumeAudioAfterForeground();
           const ended = !res || Boolean(res.isEnded);
           resolve({ rewarded: ended, cancelled: !ended });
         };
@@ -537,10 +594,12 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
           if (settled) return;
           settled = true;
           cleanup();
+          this.resumeAudioAfterForeground();
           resolve({ rewarded: false, reason: 'ad_error' });
         };
         ad.onClose(onClose);
         ad.onError(onError);
+        this.pauseAudioForBackground();
         ad.show().catch(() => {
           ad?.load()
             .then(() => ad?.show())
@@ -549,7 +608,8 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
             });
         });
       } catch {
-        resolve({ rewarded: false, reason: 'simulate_in_canvas' });
+        this.resumeAudioAfterForeground();
+        resolve({ rewarded: false, reason: fallbackReason });
       }
     });
   }
@@ -574,10 +634,21 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
       if (this.onWxHide && typeof wx.offHide === 'function') {
         wx.offHide(this.onWxHide);
       }
+      if (this.onWxShow && typeof wx.offShow === 'function') {
+        wx.offShow(this.onWxShow);
+      }
+      if (this.onWxAudioInterruptionBegin && typeof wx.offAudioInterruptionBegin === 'function') {
+        wx.offAudioInterruptionBegin(this.onWxAudioInterruptionBegin);
+      }
+      if (this.onWxAudioInterruptionEnd && typeof wx.offAudioInterruptionEnd === 'function') {
+        wx.offAudioInterruptionEnd(this.onWxAudioInterruptionEnd);
+      }
     } catch {
       // Ignore listener teardown errors
     }
 
+    this.synth?.destroy();
+    this.synth = null;
     this.bgmAudio?.destroy();
     this.bgmAudio = null;
     this.sfxPool.forEach((clip) => clip.destroy());
@@ -594,8 +665,51 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
     this.wheelListeners = [];
   }
 
+  private pauseAudioForBackground(): void {
+    this.synth?.pauseForBackground();
+    try {
+      this.bgmAudio?.pause();
+    } catch {
+      // Ignore
+    }
+  }
+
+  private resumeAudioAfterForeground(): void {
+    this.synth?.resumeFromBackground();
+    if (!this.muted && this.bgmAudio && this.currentBgm !== 'silent') {
+      try {
+        this.bgmAudio.play();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
   private syncSystemMetrics(nextWidth?: number, nextHeight?: number): void {
-    const info = typeof wx.getSystemInfoSync === 'function' ? wx.getSystemInfoSync() : {};
+    let info: {
+      windowWidth?: number;
+      windowHeight?: number;
+      pixelRatio?: number;
+      statusBarHeight?: number;
+      safeArea?: { top?: number; bottom?: number; left?: number; right?: number };
+    } = {};
+
+    try {
+      if (typeof wx.getWindowInfo === 'function') {
+        info = wx.getWindowInfo() || {};
+      } else if (typeof wx.getSystemInfoSync === 'function') {
+        info = wx.getSystemInfoSync() || {};
+      }
+    } catch {
+      if (typeof wx.getSystemInfoSync === 'function') {
+        try {
+          info = wx.getSystemInfoSync() || {};
+        } catch {
+          info = {};
+        }
+      }
+    }
+
     const rawW = nextWidth ?? info.windowWidth ?? 375;
     const rawH = nextHeight ?? info.windowHeight ?? 667;
     const rawDpr = info.pixelRatio ?? 2;
@@ -607,16 +721,44 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
     this.canvas.height = Math.floor(this.height * this.dpr);
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
+    let capsuleTop: number | undefined;
+    let capsuleBottom: number | undefined;
+    let capsuleLeft: number | undefined;
+    try {
+      if (typeof wx.getMenuButtonBoundingClientRect === 'function') {
+        const rect = wx.getMenuButtonBoundingClientRect();
+        if (rect && typeof rect.bottom === 'number' && rect.bottom > 0) {
+          capsuleTop = Math.max(0, rect.top ?? 0);
+          capsuleBottom = Math.max(0, rect.bottom);
+          capsuleLeft = Math.max(0, rect.left ?? 0);
+        }
+      }
+    } catch {
+      // Ignore menu button rect errors on simulator edge cases
+    }
+
     const sa = info.safeArea;
+    const fallbackTop = Math.max(0, info.statusBarHeight ?? 0);
     if (sa && typeof sa.top === 'number' && typeof sa.bottom === 'number') {
       this.safeArea = {
-        top: Math.max(0, sa.top),
+        top: Math.max(fallbackTop, sa.top),
         bottom: Math.max(0, this.height - sa.bottom),
         left: Math.max(0, sa.left ?? 0),
         right: Math.max(0, this.width - (sa.right ?? this.width)),
+        capsuleTop,
+        capsuleBottom,
+        capsuleLeft,
       };
     } else {
-      this.safeArea = { top: 0, bottom: 0, left: 0, right: 0 };
+      this.safeArea = {
+        top: fallbackTop,
+        bottom: 0,
+        left: 0,
+        right: 0,
+        capsuleTop,
+        capsuleBottom,
+        capsuleLeft,
+      };
     }
   }
 
@@ -638,6 +780,7 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
 
   private bindWeChatEvents(): void {
     this.onWxTouchStart = (e: WxTouchEvent) => {
+      this.synth?.unlock();
       const pt = this.pickTouchPoint(e);
       if (!pt) return;
       if (this.activeTouchId !== null && this.activeTouchId !== pt.id) return;
@@ -676,9 +819,22 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
 
     this.onWxHide = () => {
       this.activeTouchId = null;
+      this.pauseAudioForBackground();
       for (const listener of this.blurListeners) {
         listener();
       }
+    };
+
+    this.onWxShow = () => {
+      this.resumeAudioAfterForeground();
+    };
+
+    this.onWxAudioInterruptionBegin = () => {
+      this.pauseAudioForBackground();
+    };
+
+    this.onWxAudioInterruptionEnd = () => {
+      this.resumeAudioAfterForeground();
     };
 
     wx.onTouchStart(this.onWxTouchStart);
@@ -690,6 +846,15 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
     }
     if (typeof wx.onHide === 'function') {
       wx.onHide(this.onWxHide);
+    }
+    if (typeof wx.onShow === 'function') {
+      wx.onShow(this.onWxShow);
+    }
+    if (typeof wx.onAudioInterruptionBegin === 'function') {
+      wx.onAudioInterruptionBegin(this.onWxAudioInterruptionBegin);
+    }
+    if (typeof wx.onAudioInterruptionEnd === 'function') {
+      wx.onAudioInterruptionEnd(this.onWxAudioInterruptionEnd);
     }
   }
 }

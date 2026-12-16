@@ -55,7 +55,13 @@ export class PlatformAdapter implements IPlatformAdapter {
       throw new Error('Failed to acquire 2D rendering context');
     }
     this.ctx = context;
-    this.audio = new AudioSynth();
+    this.audio = new AudioSynth(() => {
+      if (typeof window === 'undefined') return null;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      return AudioCtx ? new AudioCtx() : null;
+    });
     this.updateCanvasSize();
     this.bindEvents();
   }
