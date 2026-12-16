@@ -28,36 +28,70 @@ const FONT_STACK = '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui,
 const MONO_STACK = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 
 const COLORS = {
+  // 1. Neutral & Paper Base (70%+ viewport area)
   outerBg: '#E8E1D3', // Warm outer desk frame
-  stageBg: '#F6F2E9', // Daytime warm ivory grid stage
+  stageBg: '#F6F2E9', // Daytime warm ivory dot-grid stage
   stageBgDeep: '#EFE8DA',
-  ink: '#3B2818', // Rich dark brown ink
-  inkDark: '#4A3520', // Deep dark brown comic stroke
-  folderBase: '#DFC498', // Manila folder paper base
-  folderDark: '#B5956A',
-  folderBorder: '#7C5C38',
-  officeWall: '#EDE6D8', // Daytime light office wall
+  paperPure: '#FFFDF7', // Crisp paper white
+  paperSoft: '#FCF9F2', // Archival cream card base
+  paperMuted: '#F3E7CE', // Warm parchment bar
+  paperRecessed: '#E8E0D1', // Recessed / disabled slot paper
+  ruledLine: '#E4DDD0', // Memo ruled ink
+
+  // 2. Ink & Stroke Hierarchy
+  ink: '#3B2818', // Primary dark espresso heading ink
+  inkDark: '#4A3520', // Deep brown outer comic stroke
+  inkBody: '#5C4833', // Secondary body ink
+  inkMuted: '#7D664E', // Muted caption ink
+  folderTop: '#E6CEA4', // Manila light face
+  folderBase: '#DFC498', // Manila matte body
+  folderBot: '#D7B887', // Manila shaded face
+  folderDark: '#B5956A', // Manila bottom lip
+  folderBorder: '#7C5C38', // Manila card outline
+  folderBorderSoft: '#8C6D46', // Soft kraft outline
+  kraftRule: '#CDBB9D', // Hairline kraft divider
+
+  // 3. Office Desk & Monitor
+  officeWall: '#EDE6D8', // Daytime office wall
   officeWallShadow: '#DFD6C4',
+  monitorWall: '#C5D5DC', // Flat daylight monitor wall
+  monitorFrame: '#6E5030', // Monitor bezel ink
   arenaTop: '#F6F2E9', // Daytime desk mat arena
   arenaBot: '#EFE9DC',
-  kraftStripTop: '#FFFDF5',
-  kraftStripBot: '#F5ECE0',
-  kraftTileTop: '#FFFDF7',
-  kraftTileBot: '#EFE4D2',
-  kraftTileLip: '#BFA885',
   deskTop: '#B88B58', // Warm golden oak desk
   deskShadow: '#A6784B',
   deskFront: '#8C5A2F',
-  coralTop: '#E83E4C', // High-saturation vivid red ONLY on hero button / danger
-  coralBot: '#E83E4C',
-  coralLip: '#9E1F2B',
-  bottomBgTop: '#EFE9DC', // Daytime bottom desk organizer
-  bottomBgBot: '#E8E0D0',
-  neonCyan: '#0284C7', // Daytime sky-blue
-  neonMagenta: '#DC2626', // Daytime crimson
+
+  // 4. Primary CTA & Danger Red (High-saturation red reserved strictly for Hero CTA & danger)
+  ctaRed: '#E83E4C',
+  ctaRedLip: '#9E1F2B',
+  dangerRed: '#DC2626',
+
+  // 5. Semantic Gameplay Accents
+  selfBlue: '#0284C7', // Self / SUB / defensive blue
+  selfBlueDark: '#0369A1',
+  selfBlueBg: '#EEF6FB',
+  bossRose: '#E11D48', // Boss spearhead / blame rose
+  bossRoseDark: '#BE123C',
+  bossRoseBg: '#FFF1F2',
+  verbAmber: '#D97706', // Verb / golden energy amber
+  verbAmberDark: '#B45309',
+  verbAmberBg: '#FEF3C7',
+  punctViolet: '#7C3AED', // Punctuation / question violet
+  punctVioletDark: '#6D28D9',
+  punctVioletBg: '#F5F3FF',
+  emerald: '#059669',
+  emeraldLight: '#10B981',
+  goldFill: '#FFD85E', // Flat comic-print gold
+  modeBlue: '#4D82A8', // Quiet dusty stationery blue
+  modeBlueLip: '#355D7A',
+  badgeAmber: '#EE9E2E',
 };
 
-const OUTER_STROKE_W = 3;
+// Three-tier vector stroke scale
+const OUTER_STROKE_W = 3; // Hero CTA, title outline, boss/modal primary contour
+const CARD_STROKE_W = 1.9; // Manila folder cards & monitor frame
+const DETAIL_STROKE_W = 1.25; // Hairline stationery details & secondary pills
 
 export class CanvasRenderer {
   private lastRenderTotalTime = -1;
@@ -247,14 +281,11 @@ export class CanvasRenderer {
 
     const wireW = Math.max(1.4, len * 0.058);
 
-    // Soft cast shadow beneath wire clip on dot-grid paper
+    // Crisp hard cast offset beneath wire clip (matte flat, zero shadowBlur)
     ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.20)';
-    ctx.shadowBlur = Math.max(2.5, len * 0.1);
-    ctx.shadowOffsetX = 1.4;
-    ctx.shadowOffsetY = 2.4;
-    ctx.strokeStyle = '#6A5B4C';
-    ctx.lineWidth = wireW * 1.32;
+    ctx.translate(1.3, 2.1);
+    ctx.strokeStyle = 'rgba(74, 53, 32, 0.18)';
+    ctx.lineWidth = wireW * 1.28;
     drawLoop();
     ctx.stroke();
     ctx.restore();
@@ -723,7 +754,7 @@ export class CanvasRenderer {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Outer warm flame silhouette with dark comic outline
+    // Outer warm matte comic flame silhouette with dark espresso outline (zero gradients)
     ctx.beginPath();
     ctx.moveTo(0, -r * 0.96);
     ctx.bezierCurveTo(r * 0.56, -r * 0.42, r * 0.9, r * 0.08, r * 0.62, r * 0.62);
@@ -733,12 +764,9 @@ export class CanvasRenderer {
     ctx.quadraticCurveTo(-r * 0.2, -r * 0.62, 0, -r * 0.96);
     ctx.closePath();
 
-    const outerGrad = ctx.createLinearGradient(0, -r, 0, r);
-    outerGrad.addColorStop(0, '#FF7B2E');
-    outerGrad.addColorStop(1, '#E64227');
-    ctx.fillStyle = outerGrad;
+    ctx.fillStyle = '#F0502A';
     ctx.fill();
-    ctx.strokeStyle = '#4A3520';
+    ctx.strokeStyle = COLORS.inkDark;
     ctx.lineWidth = Math.max(1.5, size * 0.11);
     ctx.stroke();
 
@@ -748,13 +776,13 @@ export class CanvasRenderer {
     ctx.bezierCurveTo(r * 0.38, r * 0.06, r * 0.36, r * 0.62, 0, r * 0.72);
     ctx.bezierCurveTo(-r * 0.36, r * 0.64, -r * 0.34, r * 0.1, r * 0.02, -r * 0.32);
     ctx.closePath();
-    ctx.fillStyle = '#FFE066';
+    ctx.fillStyle = COLORS.goldFill;
     ctx.fill();
 
     // Crisp comic specular dot
     ctx.beginPath();
     ctx.arc(-r * 0.14, r * 0.34, Math.max(1.1, r * 0.13), 0, Math.PI * 2);
-    ctx.fillStyle = '#FFFDF5';
+    ctx.fillStyle = COLORS.paperPure;
     ctx.fill();
     ctx.restore();
   }
@@ -781,12 +809,9 @@ export class CanvasRenderer {
     };
 
     drawShieldBody(1);
-    const shGrad = ctx.createLinearGradient(0, -r, 0, r);
-    shGrad.addColorStop(0, '#72B0DC');
-    shGrad.addColorStop(1, '#3E7399');
-    ctx.fillStyle = shGrad;
+    ctx.fillStyle = '#538EB8';
     ctx.fill();
-    ctx.strokeStyle = '#4A3520';
+    ctx.strokeStyle = COLORS.inkDark;
     ctx.lineWidth = Math.max(1.5, size * 0.11);
     ctx.stroke();
 
@@ -803,7 +828,7 @@ export class CanvasRenderer {
     ctx.lineTo(0, r * 0.32);
     ctx.lineTo(-r * 0.24, 0);
     ctx.closePath();
-    ctx.fillStyle = '#FFE066';
+    ctx.fillStyle = COLORS.goldFill;
     ctx.fill();
     ctx.restore();
   }
@@ -839,19 +864,15 @@ export class CanvasRenderer {
     ctx.save();
     ctx.translate(0, Math.max(1.2, size * 0.08));
     traceBurst(r, r * 0.44);
-    ctx.fillStyle = '#4A3520';
+    ctx.fillStyle = COLORS.inkDark;
     ctx.fill();
     ctx.restore();
 
-    // Main comic yellow starburst with dark espresso outline
+    // Main flat comic yellow starburst with dark espresso outline (zero radial gradient)
     traceBurst(r, r * 0.44);
-    const burstGrad = ctx.createRadialGradient(0, -r * 0.15, r * 0.08, 0, 0, r);
-    burstGrad.addColorStop(0, '#FFF6B3');
-    burstGrad.addColorStop(0.55, '#FFD447');
-    burstGrad.addColorStop(1, '#F5A623');
-    ctx.fillStyle = burstGrad;
+    ctx.fillStyle = COLORS.goldFill;
     ctx.fill();
-    ctx.strokeStyle = '#4A3520';
+    ctx.strokeStyle = COLORS.inkDark;
     ctx.lineWidth = Math.max(1.6, size * 0.1);
     ctx.stroke();
 
@@ -1136,13 +1157,9 @@ export class CanvasRenderer {
         ctx.stroke();
       }
 
-      // Soft daytime paper shadow + border around 9:16 stage frame
-      ctx.shadowColor = 'rgba(74, 55, 30, 0.18)';
-      ctx.shadowBlur = 24;
-      ctx.shadowOffsetY = 8;
+      // Crisp hard-edge desk mat offset + border around 9:16 stage frame (zero shadowBlur)
+      this.fillRoundRect(ctx, stage.x + 5, stage.y + 7, stage.w, stage.h, 22, '#CFC3AE');
       this.fillRoundRect(ctx, stage.x, stage.y, stage.w, stage.h, 22, COLORS.stageBg);
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 0;
       this.strokeRoundRect(ctx, stage.x, stage.y, stage.w, stage.h, 22, '#C7B8A1', 2);
       ctx.restore();
     }
@@ -1154,15 +1171,10 @@ export class CanvasRenderer {
     const cx = stage.x + stage.w * 0.5;
     const cy = stage.y + stage.h * 0.45;
 
+    this.drawLobbyTitleText(ctx, '《就是字面意思》', cx, cy - 16 * scale, this.fs(34, scale), scale, stage.w - 32 * scale);
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 ${this.fs(32, scale)}px ${FONT_STACK}`;
-    ctx.lineWidth = 5 * scale;
-    ctx.strokeStyle = COLORS.inkDark;
-    ctx.strokeText('《字面意思》', cx, cy - 16 * scale);
-    ctx.fillStyle = '#F59E0B';
-    ctx.fillText('《字面意思》', cx, cy - 16 * scale);
-
     ctx.font = `700 ${this.fs(13, scale)}px ${FONT_STACK}`;
     ctx.fillStyle = COLORS.ink;
     ctx.fillText('正在整理工位文件夹…', cx, cy + 24 * scale);
@@ -1212,44 +1224,56 @@ export class CanvasRenderer {
     centerX: number,
     centerY: number,
     fontSize: number,
-    scale: number
+    scale: number,
+    maxWidth?: number
   ): void {
     const chars = Array.from(text);
-    ctx.font = `900 ${fontSize}px ${FONT_STACK}`;
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
 
-    const widths = chars.map((ch) => ctx.measureText(ch).width);
-    const track = Math.round(2 * scale);
-    const totalW = widths.reduce((a, b) => a + b, 0) + track * Math.max(0, chars.length - 1);
+    const measureTotalWidth = (baseFs: number, tr: number) => {
+      ctx.font = `900 ${baseFs}px ${FONT_STACK}`;
+      const wArr = chars.map((ch) => ctx.measureText(ch).width);
+      const sum = wArr.reduce((a, b) => a + b, 0) + tr * Math.max(0, chars.length - 1);
+      return { wArr, sum };
+    };
 
-    const grad = ctx.createLinearGradient(0, centerY - fontSize * 0.5, 0, centerY + fontSize * 0.5);
-    grad.addColorStop(0, '#FFE066');
-    grad.addColorStop(1, '#F5A623');
+    const track = Math.round(1.5 * scale);
+    let fitFs = fontSize;
+    let measured = measureTotalWidth(fitFs, track);
+    if (maxWidth && measured.sum > maxWidth && measured.sum > 0) {
+      fitFs = Math.max(18, Math.floor(fitFs * (maxWidth / measured.sum)));
+      measured = measureTotalWidth(fitFs, track);
+    }
 
-    // Pass 1: hard shadow (0 3px 0 #4A3520)
+    const widths = measured.wArr;
+    const totalW = measured.sum;
+    ctx.font = `900 ${fitFs}px ${FONT_STACK}`;
+
+    // Pass 1: crisp hard printing-press offset (0 3px 0 #4A3520)
     let cursorX = centerX - totalW * 0.5;
+    ctx.fillStyle = COLORS.inkDark;
     for (let i = 0; i < chars.length; i++) {
       const cx = cursorX + widths[i] * 0.5;
-      ctx.fillStyle = '#4A3520';
       ctx.fillText(chars[i], cx, centerY + 3.2 * scale);
       cursorX += widths[i] + track;
     }
 
-    // Pass 2: crisp 2px outer stroke (#4A3520)
+    // Pass 2: thick dark espresso outer contour
     cursorX = centerX - totalW * 0.5;
-    ctx.lineWidth = Math.max(2.4, 3.8 * scale);
-    ctx.strokeStyle = '#4A3520';
+    ctx.lineWidth = Math.max(2.6, OUTER_STROKE_W * 1.35 * scale);
+    ctx.strokeStyle = COLORS.inkDark;
     for (let i = 0; i < chars.length; i++) {
       const cx = cursorX + widths[i] * 0.5;
       ctx.strokeText(chars[i], cx, centerY);
       cursorX += widths[i] + track;
     }
 
-    // Pass 3: golden gradient fill
+    // Pass 3: matte single-color print fill (no orange gradient)
     cursorX = centerX - totalW * 0.5;
-    ctx.fillStyle = grad;
+    ctx.fillStyle = COLORS.goldFill;
     for (let i = 0; i < chars.length; i++) {
       const cx = cursorX + widths[i] * 0.5;
       ctx.fillText(chars[i], cx, centerY);
@@ -1322,23 +1346,19 @@ export class CanvasRenderer {
     const muteRect: Rect = { x: statusRect.x + statusW + Math.round(10 * scale), y: topBarY, w: muteSize, h: muteSize };
     const statusRad = Math.round(10 * scale);
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.10)';
-    ctx.shadowBlur = 6 * scale;
-    ctx.shadowOffsetY = 2 * scale;
-    this.fillRoundRect(ctx, statusRect.x, statusRect.y, statusRect.w, statusRect.h, statusRad, '#FCF9F3');
-    ctx.restore();
-    this.strokeRoundRect(ctx, statusRect.x, statusRect.y, statusRect.w, statusRect.h, statusRad, '#CDBB9D', 1.2);
+    this.fillRoundRect(ctx, statusRect.x, statusRect.y + 1.5 * scale, statusRect.w, statusRect.h, statusRad, 'rgba(165, 139, 101, 0.28)');
+    this.fillRoundRect(ctx, statusRect.x, statusRect.y, statusRect.w, statusRect.h, statusRad, COLORS.paperSoft);
+    this.strokeRoundRect(ctx, statusRect.x, statusRect.y, statusRect.w, statusRect.h, statusRad, COLORS.kraftRule, DETAIL_STROKE_W);
 
     const rank = core.getCareerRankTitle();
     const streak = core.getActiveDailyStreak();
-    this.drawVectorIcon(ctx, 'sparkle', statusRect.x + 15 * scale, statusRect.y + muteSize * 0.5, 9.5 * scale, '#7A634A');
+    this.drawVectorIcon(ctx, 'sparkle', statusRect.x + 15 * scale, statusRect.y + muteSize * 0.5, 9.5 * scale, COLORS.inkMuted);
     const streakTxt = streak > 0 ? ` · 连胜${streak}天` : '';
     const statusStr = `[${rank.title}] 最高反杀 · ${core.meta.bestScore.toLocaleString()}分${streakTxt}`;
     ctx.font = `600 ${this.fs(11.5, scale, 10.5)}px ${FONT_STACK}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#5C4833';
+    ctx.fillStyle = COLORS.inkBody;
     ctx.fillText(this.truncateText(ctx, statusStr, statusW - 34 * scale), statusRect.x + 27 * scale, statusRect.y + muteSize * 0.5 + 0.5);
 
     this.drawLobbyMuteButton(ctx, core, muteRect, scale);
@@ -1389,11 +1409,11 @@ export class CanvasRenderer {
     const g4 = Math.round(gapPool * 0.29);
     const g5 = Math.round(gapPool * 0.11);
 
-    // 2. Hero Title 《字面意思》 + Generously Spaced Quieted Subtitle
+    // 2. Hero Title 《就是字面意思》 (smaller 就是) + Generously Spaced Quieted Subtitle
     const centerX = stage.x + stage.w * 0.5;
-    const titleFs = this.fs(44 * fit, scale);
+    const titleFs = this.fs(43 * fit, scale);
     const titleY = topEnd + g1 + Math.round(22 * sc);
-    this.drawLobbyTitleText(ctx, '《字面意思》', centerX, titleY, titleFs, scale);
+    this.drawLobbyTitleText(ctx, '《就是字面意思》', centerX, titleY, titleFs, scale, stage.w - 24 * scale);
 
     const subY = titleY + Math.round(37 * sc);
     const subText = '职场断章取义 · 拆字甩回老板';
@@ -1437,10 +1457,6 @@ export class CanvasRenderer {
     const tipText = '划切废字 · 点选好词 · 拼句甩回老板';
     const hintPillW = Math.min(ctaW - 18 * scale, Math.max(Math.round(ctaW * 0.78), ctx.measureText(tipText).width + 24 * scale));
     const hintPillX = Math.round(centerX - hintPillW * 0.5);
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.08)';
-    ctx.shadowBlur = 4 * scale;
-    ctx.shadowOffsetY = 2 * scale;
     ctx.beginPath();
     ctx.moveTo(hintPillX, hintPillY);
     ctx.lineTo(hintPillX + hintPillW, hintPillY);
@@ -1449,14 +1465,13 @@ export class CanvasRenderer {
     ctx.lineTo(hintPillX + 7 * scale, hintPillY + hintPillH);
     ctx.quadraticCurveTo(hintPillX, hintPillY + hintPillH, hintPillX, hintPillY + hintPillH - 7 * scale);
     ctx.closePath();
-    ctx.fillStyle = '#FAF7F0';
+    ctx.fillStyle = COLORS.paperSoft;
     ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = '#D2C2A7';
-    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = COLORS.kraftRule;
+    ctx.lineWidth = DETAIL_STROKE_W;
     ctx.stroke();
 
-    ctx.fillStyle = '#856E55';
+    ctx.fillStyle = COLORS.inkMuted;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(tipText, centerX, hintPillY + hintPillH * 0.5 + 0.5);
@@ -1476,23 +1491,22 @@ export class CanvasRenderer {
     const cy = rect.y + rect.h * 0.5 + (pressed ? 1.5 : 0);
     const r = Math.min(rect.w, rect.h) * 0.5;
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.12)';
-    ctx.shadowBlur = 5 * scale;
-    ctx.shadowOffsetY = 2 * scale;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#FCF9F3';
-    ctx.fill();
-    ctx.restore();
+    if (!pressed) {
+      ctx.beginPath();
+      ctx.arc(cx, rect.y + rect.h * 0.5 + 1.5 * scale, r, 0, Math.PI * 2);
+      ctx.fillStyle = COLORS.kraftRule;
+      ctx.fill();
+    }
 
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = '#CDBB9D';
-    ctx.lineWidth = 1.2;
+    ctx.fillStyle = COLORS.paperSoft;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.kraftRule;
+    ctx.lineWidth = DETAIL_STROKE_W;
     ctx.stroke();
 
-    this.drawSpeakerIcon(ctx, cx, cy, r * 1.02, core.meta.muted, '#6E563E');
+    this.drawSpeakerIcon(ctx, cx, cy, r * 1.02, core.meta.muted, COLORS.inkBody);
     this.pushButton(core, 'lobby_mute', rect, () => core.toggleMute());
   }
 
@@ -1507,56 +1521,38 @@ export class CanvasRenderer {
     const r = Math.round(13 * scale);
     const tabW = Math.round(116 * scale);
 
-    // Back folder lip + peeking tilted document sheet with layered paper shadow
+    // Back folder lip + peeking tilted document sheet (crisp layered paper, zero shadowBlur)
     const backLipX = rect.x + Math.round(tabW * 0.96);
     const backLipW = rect.w - Math.round(tabW * 0.96) - Math.round(10 * scale);
     const backLipY = rect.y - Math.round(7 * scale);
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.12)';
-    ctx.shadowBlur = 5 * scale;
-    ctx.shadowOffsetY = 2 * scale;
     this.fillRoundRect(ctx, backLipX, backLipY, backLipW, Math.round(22 * scale), 7 * scale, '#CBA978');
-    ctx.restore();
-    this.strokeRoundRect(ctx, backLipX, backLipY, backLipW, Math.round(22 * scale), 7 * scale, '#7C5C38', 1.5);
+    this.strokeRoundRect(ctx, backLipX, backLipY, backLipW, Math.round(22 * scale), 7 * scale, COLORS.folderBorder, DETAIL_STROKE_W);
 
     ctx.save();
     ctx.translate(rect.x + Math.round(tabW * 1.15), rect.y - Math.round(8.5 * scale));
     ctx.rotate(0.032);
     const peekW = Math.round(rect.w * 0.44);
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.14)';
-    ctx.shadowBlur = 4 * scale;
-    ctx.shadowOffsetY = 1.5 * scale;
     ctx.fillStyle = '#F8F3E8';
     ctx.fillRect(0, 0, peekW, Math.round(20 * scale));
-    ctx.restore();
-    ctx.save();
-    ctx.translate(rect.x + Math.round(tabW * 1.15), rect.y - Math.round(8.5 * scale));
-    ctx.rotate(0.032);
     ctx.strokeStyle = '#A88E6C';
     ctx.lineWidth = 1.1;
     ctx.strokeRect(0, 0, peekW, Math.round(20 * scale));
     ctx.restore();
 
-    // Soft ambient paper shadow + tactile Manila bottom lip
+    // Tactile hard Manila bottom lip (no blur shadow)
     ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.18)';
-    ctx.shadowBlur = 10 * scale;
-    ctx.shadowOffsetY = 5 * scale;
     ctx.translate(0, 3.5 * scale);
     this.drawManilaFolderPath(ctx, rect.x, rect.y, rect.w, rect.h, tabW, tabH, r);
-    ctx.fillStyle = '#B5956A';
+    ctx.fillStyle = COLORS.folderDark;
     ctx.fill();
     ctx.restore();
 
-    // Main Manila Folder (#E5CCA2 -> #D7B887, crisp #7C5C38 border + inner bevel sheen)
+    // Main Manila Folder (matte flat #DFC498 + crisp #7C5C38 card border + inner top edge highlight)
     this.drawManilaFolderPath(ctx, rect.x, rect.y, rect.w, rect.h, tabW, tabH, r);
-    const folderGrad = ctx.createLinearGradient(0, rect.y - tabH, 0, rect.y + rect.h);
-    folderGrad.addColorStop(0, '#E6CEA4');
-    folderGrad.addColorStop(1, '#D7B887');
-    ctx.fillStyle = folderGrad;
+    ctx.fillStyle = COLORS.folderBase;
     ctx.fill();
-    ctx.strokeStyle = '#7C5C38';
-    ctx.lineWidth = 1.9;
+    ctx.strokeStyle = COLORS.folderBorder;
+    ctx.lineWidth = CARD_STROKE_W;
     ctx.stroke();
 
     // Subtle top paper thickness rim highlight inside folder
@@ -1591,7 +1587,7 @@ export class CanvasRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(monitorLabel, rect.x + rect.w - 11 * scale, dotY + 0.5);
 
-    // Monitor Screen (#C2D2D8, 2px solid #6E5030, border-radius: 7px)
+    // Monitor Screen (flat cool office slate #C5D5DC, CARD_STROKE_W #6E5030, border-radius: 7px)
     const innerPad = Math.round(9 * scale);
     const innerRect: Rect = {
       x: rect.x + innerPad,
@@ -1604,11 +1600,8 @@ export class CanvasRenderer {
     this.roundRectPath(ctx, innerRect.x, innerRect.y, innerRect.w, innerRect.h, 7 * scale);
     ctx.clip();
 
-    // Office wall gradient (cool daylight on left window side -> slightly deeper office slate on right)
-    const wallGrad = ctx.createLinearGradient(innerRect.x, innerRect.y, innerRect.x + innerRect.w, innerRect.y);
-    wallGrad.addColorStop(0, '#CBD9DF');
-    wallGrad.addColorStop(1, '#B8C9D0');
-    ctx.fillStyle = wallGrad;
+    // Flat cool daylight office wall (no linear gradient)
+    ctx.fillStyle = COLORS.monitorWall;
     ctx.fillRect(innerRect.x, innerRect.y, innerRect.w, innerRect.h);
     ctx.strokeStyle = 'rgba(98, 120, 130, 0.16)';
     ctx.lineWidth = 1;
@@ -1747,20 +1740,13 @@ export class CanvasRenderer {
     const noteX = innerRect.x + innerRect.w - noteW - Math.round(10 * scale);
     const noteY = innerRect.y + Math.round(9 * scale) - Math.round(core.lobbyQuotePop * 4 * scale);
 
-    // Peeking tilted backing paper corner behind left edge of note
+    // Peeking tilted backing paper corner behind left edge of note (crisp hard-edge paper stack)
     ctx.save();
     ctx.translate(noteX + 6 * scale, noteY + 17 * scale);
     ctx.rotate(-0.14);
-    ctx.shadowColor = 'rgba(42, 31, 20, 0.14)';
-    ctx.shadowBlur = 4 * scale;
-    ctx.shadowOffsetY = 2 * scale;
     ctx.fillStyle = '#ECE6D8';
     ctx.fillRect(-10 * scale, 0, 18 * scale, 22 * scale);
-    ctx.restore();
-    ctx.save();
-    ctx.translate(noteX + 6 * scale, noteY + 17 * scale);
-    ctx.rotate(-0.14);
-    ctx.strokeStyle = 'rgba(130, 112, 88, 0.40)';
+    ctx.strokeStyle = 'rgba(130, 112, 88, 0.42)';
     ctx.lineWidth = 1;
     ctx.strokeRect(-10 * scale, 0, 18 * scale, 22 * scale);
     ctx.restore();
@@ -1807,18 +1793,16 @@ export class CanvasRenderer {
       ctx.closePath();
     };
 
-    // Real soft blurred paper drop shadow lifting the note off the background
-    ctx.save();
-    ctx.shadowColor = 'rgba(42, 31, 20, 0.24)';
-    ctx.shadowBlur = 7.5 * scale;
-    ctx.shadowOffsetX = 1.5 * scale;
-    ctx.shadowOffsetY = 3.5 * scale;
+    // Crisp hard-edge offset shadow lifting the note cleanly off the background (zero shadowBlur)
+    drawOrganicTornNotePath(noteX + 1.5 * scale, noteY + 2.5 * scale);
+    ctx.fillStyle = 'rgba(42, 31, 20, 0.16)';
+    ctx.fill();
+
     drawOrganicTornNotePath(noteX, noteY);
     ctx.fillStyle = '#FAF7F0';
     ctx.fill();
-    ctx.restore();
 
-    ctx.strokeStyle = 'rgba(176, 158, 132, 0.55)';
+    ctx.strokeStyle = 'rgba(156, 136, 108, 0.62)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
@@ -1932,48 +1916,34 @@ export class CanvasRenderer {
     const cx = rect.x + rect.w * 0.5;
     const cy = rect.y + rect.h * 0.5;
 
-    // Stacked tilted kraft backing sheets with soft layered paper drop shadows
+    // Stacked tilted kraft backing sheets (crisp paper layer depth, zero shadowBlur)
     ctx.save();
     ctx.translate(cx, cy + 5.5 * scale);
     ctx.rotate(-0.024);
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.15)';
-    ctx.shadowBlur = 9 * scale;
-    ctx.shadowOffsetY = 3.5 * scale;
     this.fillRoundRect(ctx, -rect.w * 0.5, -rect.h * 0.5, rect.w, rect.h, r, '#D9BD8E');
-    ctx.restore();
-    ctx.save();
-    ctx.translate(cx, cy + 5.5 * scale);
-    ctx.rotate(-0.024);
-    this.strokeRoundRect(ctx, -rect.w * 0.5, -rect.h * 0.5, rect.w, rect.h, r, '#8C6D46', 1.4);
+    this.strokeRoundRect(ctx, -rect.w * 0.5, -rect.h * 0.5, rect.w, rect.h, r, COLORS.folderBorderSoft, 1.4);
     ctx.restore();
 
     ctx.save();
     ctx.translate(cx, cy + 3 * scale);
     ctx.rotate(0.016);
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.12)';
-    ctx.shadowBlur = 6 * scale;
-    ctx.shadowOffsetY = 2.5 * scale;
     this.fillRoundRect(ctx, -rect.w * 0.5, -rect.h * 0.5, rect.w, rect.h, r, '#EFE1C7');
-    ctx.restore();
-    ctx.save();
-    ctx.translate(cx, cy + 3 * scale);
-    ctx.rotate(0.016);
     this.strokeRoundRect(ctx, -rect.w * 0.5, -rect.h * 0.5, rect.w, rect.h, r, '#A18259', 1.3);
     ctx.restore();
 
-    // Main creamy-white folder card with real shadow lift (#FCF9F2, 1.9px solid #8C6D46)
+    // Crisp hard bottom lip + main creamy-white folder card (#FCF9F2, CARD_STROKE_W #8C6D46)
     ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.16)';
-    ctx.shadowBlur = 11 * scale;
-    ctx.shadowOffsetY = 4.5 * scale;
+    ctx.translate(0, 3 * scale);
     this.drawManilaFolderPath(ctx, rect.x, rect.y, rect.w, rect.h, tabW, tabH, r);
-    ctx.fillStyle = '#FCF9F2';
+    ctx.fillStyle = 'rgba(140, 109, 70, 0.24)';
     ctx.fill();
     ctx.restore();
 
     this.drawManilaFolderPath(ctx, rect.x, rect.y, rect.w, rect.h, tabW, tabH, r);
-    ctx.strokeStyle = '#8C6D46';
-    ctx.lineWidth = 1.9;
+    ctx.fillStyle = COLORS.paperSoft;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.folderBorderSoft;
+    ctx.lineWidth = CARD_STROKE_W;
     ctx.stroke();
 
     // Inner bright paper bevel edge
@@ -2018,9 +1988,9 @@ export class CanvasRenderer {
     const pressedToggle = this.isPressed(core, 'lobby_mode_toggle');
     const ty = toggleRect.y + (pressedToggle ? 1.5 : 0);
     const pillRad = toggleH * 0.5;
-    this.fillRoundRect(ctx, toggleRect.x, ty + 2 * scale, toggleRect.w, toggleRect.h, pillRad, '#355D7A');
-    this.fillRoundRect(ctx, toggleRect.x, ty, toggleRect.w, toggleRect.h, pillRad, '#4D82A8');
-    this.strokeRoundRect(ctx, toggleRect.x, ty, toggleRect.w, toggleRect.h, pillRad, '#355D7A', 1.3);
+    this.fillRoundRect(ctx, toggleRect.x, ty + 2 * scale, toggleRect.w, toggleRect.h, pillRad, COLORS.modeBlueLip);
+    this.fillRoundRect(ctx, toggleRect.x, ty, toggleRect.w, toggleRect.h, pillRad, COLORS.modeBlue);
+    this.strokeRoundRect(ctx, toggleRect.x, ty, toggleRect.w, toggleRect.h, pillRad, COLORS.modeBlueLip, DETAIL_STROKE_W);
 
     this.drawVectorIcon(ctx, 'sparkle', toggleRect.x + 12.5 * scale, ty + toggleH * 0.5, 8.5 * scale, '#FFFFFF');
     ctx.font = `700 ${this.fs(11, scale, 10.5)}px ${FONT_STACK}`;
@@ -2145,15 +2115,9 @@ export class CanvasRenderer {
 
       ctx.save();
       ctx.globalAlpha = hintAlpha;
-      ctx.shadowColor = 'rgba(74, 53, 32, 0.14)';
-      ctx.shadowBlur = 5 * scale;
-      ctx.shadowOffsetY = 2 * scale;
+      this.fillRoundRect(ctx, tagX, tagY + 2 * scale, tagW, tagH, tagRad, 'rgba(74, 53, 32, 0.14)');
       this.fillRoundRect(ctx, tagX, tagY, tagW, tagH, tagRad, notePalette.paper);
-      ctx.restore();
-
-      ctx.save();
-      ctx.globalAlpha = hintAlpha;
-      this.strokeRoundRect(ctx, tagX, tagY, tagW, tagH, tagRad, notePalette.border, 1.15);
+      this.strokeRoundRect(ctx, tagX, tagY, tagW, tagH, tagRad, notePalette.border, DETAIL_STROKE_W);
 
       // Left kraft bookmark stripe
       this.fillRoundRect(ctx, tagX + 1.5 * scale, tagY + 3 * scale, 3 * scale, tagH - 6 * scale, 1.5 * scale, notePalette.accent);
@@ -2300,19 +2264,11 @@ export class CanvasRenderer {
         ctx.translate(-dcx, -dcy);
       }
 
-      ctx.save();
       if (selected) {
-        ctx.shadowColor = diffPopEase > 0.05 ? 'rgba(74, 53, 32, 0.22)' : 'rgba(74, 53, 32, 0.16)';
-        ctx.shadowBlur = (5 + diffPopEase * 4) * scale;
-        ctx.shadowOffsetY = 2.5 * scale;
         this.fillRoundRect(ctx, dRect.x, dRect.y + 3 * scale, dRect.w, dRect.h, 9 * scale, def.borderSelected);
       } else {
-        ctx.shadowColor = 'rgba(74, 53, 32, 0.08)';
-        ctx.shadowBlur = 4 * scale;
-        ctx.shadowOffsetY = 1.5 * scale;
-        this.fillRoundRect(ctx, dRect.x, dRect.y + 1.5 * scale, dRect.w, dRect.h, 9 * scale, 'rgba(180, 158, 128, 0.25)');
+        this.fillRoundRect(ctx, dRect.x, dRect.y + 1.5 * scale, dRect.w, dRect.h, 9 * scale, 'rgba(180, 158, 128, 0.28)');
       }
-      ctx.restore();
 
       this.fillRoundRect(
         ctx,
@@ -2331,7 +2287,7 @@ export class CanvasRenderer {
         dRect.h,
         9 * scale,
         selected ? def.borderSelected : def.borderNormal,
-        selected ? 2.1 : 1.3
+        selected ? CARD_STROKE_W + 0.2 : DETAIL_STROKE_W
       );
 
       if (selected) {
@@ -2382,22 +2338,14 @@ export class CanvasRenderer {
     const yOff = pressed ? 3.5 * scale : 0;
     const rad = Math.round(15 * scale);
 
-    // Ambient hero glow shadow + solid chunky 3D bottom lip (#9E1F2B)
-    ctx.save();
-    ctx.shadowColor = 'rgba(130, 22, 34, 0.28)';
-    ctx.shadowBlur = 12 * scale;
-    ctx.shadowOffsetY = 5 * scale;
-    this.fillRoundRect(ctx, rect.x, rect.y + 5.5 * scale, rect.w, rect.h, rad, '#9E1F2B');
-    ctx.restore();
+    // Solid chunky 3D bottom lip (#9E1F2B) + crisp hard drop grounding (zero blur/glow)
+    this.fillRoundRect(ctx, rect.x, rect.y + 5.5 * scale, rect.w, rect.h, rad, COLORS.ctaRedLip);
 
-    // Rich crimson vertical gradient + crisp dark espresso outline
-    const btnGrad = ctx.createLinearGradient(0, rect.y + yOff, 0, rect.y + yOff + rect.h);
-    btnGrad.addColorStop(0, '#F24957');
-    btnGrad.addColorStop(1, '#DC2D3C');
-    this.fillRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, btnGrad);
-    this.strokeRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, '#4A3520', 2.4);
+    // Flat matte vivid CTA red + OUTER_STROKE_W dark espresso outline
+    this.fillRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, COLORS.ctaRed);
+    this.strokeRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, COLORS.inkDark, Math.max(2.4, OUTER_STROKE_W * Math.min(1, scale)));
 
-    // Top inner specular rim highlight
+    // Top matte paper rim highlight (flat crisp rim)
     this.strokeRoundRect(
       ctx,
       rect.x + 2.5 * scale,
@@ -2405,7 +2353,7 @@ export class CanvasRenderer {
       rect.w - 5 * scale,
       rect.h - 5 * scale,
       rad - 2 * scale,
-      'rgba(255, 255, 255, 0.34)',
+      'rgba(255, 255, 255, 0.30)',
       1.4
     );
 
@@ -2421,7 +2369,7 @@ export class CanvasRenderer {
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#4A3520';
+    ctx.fillStyle = COLORS.inkDark;
     ctx.fillText(label, cx + 11 * scale, cy + 2.4 * scale);
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(label, cx + 11 * scale, cy + 0.5);
@@ -2439,20 +2387,14 @@ export class CanvasRenderer {
     const yOff = pressed ? 1.5 : 0;
     const rad = Math.round(11 * scale);
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.13)';
-    ctx.shadowBlur = 7 * scale;
-    ctx.shadowOffsetY = 3 * scale;
     this.fillRoundRect(ctx, rect.x, rect.y + 2.5 * scale, rect.w, rect.h, rad, '#D4BE9B');
-    ctx.restore();
-
-    this.fillRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, '#F3E7CE');
-    this.strokeRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, '#A58B65', 1.5);
+    this.fillRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, COLORS.paperMuted);
+    this.strokeRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, '#A58B65', DETAIL_STROKE_W + 0.25);
 
     const cy = rect.y + yOff + rect.h * 0.5;
     this.drawVectorIcon(ctx, 'sparkle', rect.x + 17 * scale, cy, 12 * scale, '#E5A93B');
     ctx.font = `900 ${this.fs(13, scale, 11.2)}px ${FONT_STACK}`;
-    ctx.fillStyle = '#4A3520';
+    ctx.fillStyle = COLORS.inkDark;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const titleStr = '职场爆梗手账';
@@ -2468,7 +2410,7 @@ export class CanvasRenderer {
     const badgeH = Math.round(20 * scale);
     const badgeX = rect.x + rect.w - badgeW - 10 * scale;
     const badgeY = cy - badgeH * 0.5;
-    this.fillRoundRect(ctx, badgeX, badgeY, badgeW, badgeH, 6.5 * scale, '#EE9E2E');
+    this.fillRoundRect(ctx, badgeX, badgeY, badgeW, badgeH, 6.5 * scale, COLORS.badgeAmber);
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'center';
     ctx.fillText(badgeText, badgeX + badgeW * 0.5, cy + 0.5);
@@ -2524,11 +2466,8 @@ export class CanvasRenderer {
     ctx.rect(topZoneRect.x, hudBandBotY, topZoneRect.w, Math.max(1, deskTopY - hudBandBotY));
     ctx.clip();
 
-    // Subtle vertical wallpaper stripes + warm daylight gradient
-    const wallGrad = ctx.createLinearGradient(0, hudBandBotY, 0, deskTopY);
-    wallGrad.addColorStop(0, '#F5EFE3');
-    wallGrad.addColorStop(1, '#ECE2CE');
-    ctx.fillStyle = wallGrad;
+    // Matte daytime office wall (no linear gradient)
+    ctx.fillStyle = '#F2EBDD';
     ctx.fillRect(topZoneRect.x, hudBandBotY, topZoneRect.w, Math.max(1, deskTopY - hudBandBotY));
 
     ctx.fillStyle = 'rgba(168, 144, 108, 0.14)';
@@ -2536,16 +2475,13 @@ export class CanvasRenderer {
       ctx.fillRect(sx, hudBandBotY, 1.2, Math.max(1, deskTopY - hudBandBotY));
     }
 
-    // Soft Sky-Blue Window framed cleanly behind Boss (never clips behind Shield Bar)
+    // Soft Sky-Blue Window framed cleanly behind Boss (flat daylight tint)
     const winX = topZoneRect.x + Math.round(14 * scale);
     const winY = hudBandBotY + Math.round(4 * scale);
     const winW = Math.round(topZoneRect.w * 0.25);
     const winH = Math.max(24, deskTopY - winY - Math.round(6 * scale));
-    const winGrad = ctx.createLinearGradient(0, winY, 0, winY + winH);
-    winGrad.addColorStop(0, '#CBEBFD');
-    winGrad.addColorStop(1, '#E0F4FE');
-    this.fillRoundRect(ctx, winX, winY, winW, winH, 5 * scale, winGrad);
-    this.strokeRoundRect(ctx, winX, winY, winW, winH, 5 * scale, '#B4A48C', 1.25);
+    this.fillRoundRect(ctx, winX, winY, winW, winH, 5 * scale, '#D8EEFB');
+    this.strokeRoundRect(ctx, winX, winY, winW, winH, 5 * scale, '#B4A48C', DETAIL_STROKE_W);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
     ctx.lineWidth = 1.1;
     for (let by = winY + 8 * scale; by < winY + winH - 3; by += Math.round(7.5 * scale)) {
@@ -2555,7 +2491,7 @@ export class CanvasRenderer {
       ctx.stroke();
     }
 
-    // Subdued Cubicle Corkboard Partition behind Speech Bubble (inset softly so corners never clash with bubble)
+    // Subdued Cubicle Corkboard Partition behind Speech Bubble
     const partW = Math.round(topZoneRect.w * 0.48);
     const partX = topZoneRect.x + topZoneRect.w - partW - Math.round(10 * scale);
     const partY = hudBandBotY + Math.round(8 * scale);
@@ -2564,12 +2500,9 @@ export class CanvasRenderer {
     this.strokeRoundRect(ctx, partX, partY, partW, partH, 7 * scale, '#CEBDA0', 1.1);
     ctx.restore();
 
-    // Top Utility Header Shelf covering Row 1 + Row 2 cleanly as one cohesive journal header band
+    // Top Utility Header Shelf covering Row 1 + Row 2 cleanly as one cohesive flat journal header band
     const headerBandH = Math.max(0, hudBandBotY - topZoneRect.y);
-    const shelfGrad = ctx.createLinearGradient(0, topZoneRect.y, 0, hudBandBotY);
-    shelfGrad.addColorStop(0, '#F8F2E6');
-    shelfGrad.addColorStop(1, '#F1E8D7');
-    ctx.fillStyle = shelfGrad;
+    ctx.fillStyle = COLORS.paperSoft;
     ctx.fillRect(topZoneRect.x, topZoneRect.y, topZoneRect.w, headerBandH);
     ctx.fillStyle = 'rgba(140, 109, 70, 0.22)';
     ctx.fillRect(topZoneRect.x, hudBandBotY - 1, topZoneRect.w, 1);
@@ -2609,20 +2542,16 @@ export class CanvasRenderer {
     this.drawShieldBubble(ctx, core);
     ctx.restore();
 
-    // 5. Warm Golden Oak Desk Apron dividing Top Zone and Arena with tactile bevel & comic espresso ink rule
+    // 5. Warm Golden Oak Desk Apron dividing Top Zone and Arena (matte wood + crisp top bevel)
     const topApronH = deskApronH - Math.round(5 * scale);
-    const oakGrad = ctx.createLinearGradient(0, deskTopY, 0, deskTopY + topApronH);
-    oakGrad.addColorStop(0, '#DFBE8C');
-    oakGrad.addColorStop(1, COLORS.deskTop);
-    ctx.fillStyle = oakGrad;
+    ctx.fillStyle = COLORS.deskTop;
     ctx.fillRect(topZoneRect.x, deskTopY, topZoneRect.w, topApronH);
-    // Subtle top specular wood edge
-    ctx.fillStyle = 'rgba(255, 250, 240, 0.42)';
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.36)';
     ctx.fillRect(topZoneRect.x, deskTopY + 1, topZoneRect.w, 1.5);
     ctx.fillStyle = COLORS.deskFront;
     ctx.fillRect(topZoneRect.x, deskTopY + topApronH, topZoneRect.w, Math.round(5 * scale));
-    ctx.strokeStyle = '#5C4328';
-    ctx.lineWidth = 1.65;
+    ctx.strokeStyle = COLORS.inkBody;
+    ctx.lineWidth = CARD_STROKE_W - 0.2;
     ctx.beginPath();
     ctx.moveTo(topZoneRect.x, deskTopY);
     ctx.lineTo(topZoneRect.x + topZoneRect.w, deskTopY);
@@ -2791,10 +2720,14 @@ export class CanvasRenderer {
       this.fillRoundRect(ctx, trackX, trackY, trackW * trailFrac, trackH, 5 * scale, '#BAE6FD');
     }
     if (curFrac > 0) {
-      const shGrad = ctx.createLinearGradient(trackX, 0, trackX + trackW, 0);
-      shGrad.addColorStop(0, '#0284C7');
-      shGrad.addColorStop(1, '#38BDF8');
-      this.fillRoundRect(ctx, trackX, trackY, Math.max(trackH, trackW * curFrac), trackH, 5 * scale, shGrad);
+      const fillW = Math.max(trackH, trackW * curFrac);
+      this.fillRoundRect(ctx, trackX, trackY, fillW, trackH, 5 * scale, COLORS.selfBlue);
+      ctx.save();
+      this.roundRectPath(ctx, trackX, trackY, fillW, trackH, 5 * scale);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.fillRect(trackX, trackY, fillW, trackH * 0.4);
+      ctx.restore();
     }
 
     // Boss Name + Shield Value text over track
@@ -3411,14 +3344,10 @@ export class CanvasRenderer {
       : '#FFFDF7';
     const strokeColor = isBroken ? '#8A7E70' : isPressing ? '#D92D3A' : '#5C4328';
 
-    // Soft paper drop shadow + crisp comic speech note card
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.14)';
-    ctx.shadowBlur = 7 * scale;
-    ctx.shadowOffsetY = 2.5 * scale;
+    // Crisp hard-edge paper drop offset + comic speech note card (zero shadowBlur)
+    this.fillRoundRect(ctx, r.x, r.y + 2 * scale, r.w, r.h, rad, 'rgba(74, 53, 32, 0.14)');
     this.fillRoundRect(ctx, r.x, r.y, r.w, r.h, rad, fillColor);
-    ctx.restore();
-    this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, strokeColor, 1.65);
+    this.strokeRoundRect(ctx, r.x, r.y, r.w, r.h, rad, strokeColor, CARD_STROKE_W - 0.2);
 
     // Faint journal notebook lines inside speech memo
     ctx.save();
@@ -3533,15 +3462,7 @@ export class CanvasRenderer {
     const inOverdrive = core.overdriveTimer > 0;
     const speedTel = core.getSpeedTelemetry();
 
-    const grad = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-    if (inOverdrive) {
-      grad.addColorStop(0, '#FEF9C3');
-      grad.addColorStop(1, '#FEF08A');
-    } else {
-      grad.addColorStop(0, COLORS.arenaTop);
-      grad.addColorStop(1, COLORS.arenaBot);
-    }
-    ctx.fillStyle = grad;
+    ctx.fillStyle = inOverdrive ? '#FEF9C3' : COLORS.arenaTop;
     ctx.fillRect(r.x, r.y, r.w, r.h);
 
     // Subtle desk mat dot-grid & dispatch tracks
@@ -3559,10 +3480,10 @@ export class CanvasRenderer {
       const bx = r.x + (r.w - badgeW) * 0.5;
       const by = r.y + 8 * scale;
       this.fillRoundRect(ctx, bx, by, badgeW, badgeH, 13 * scale, '#FFFBEB');
-      this.strokeRoundRect(ctx, bx, by, badgeW, badgeH, 13 * scale, '#D97706', 1.8);
-      this.drawVectorIcon(ctx, 'bolt', bx + 16 * scale, by + badgeH * 0.5, 13 * scale, '#D97706');
+      this.strokeRoundRect(ctx, bx, by, badgeW, badgeH, 13 * scale, COLORS.verbAmber, CARD_STROKE_W);
+      this.drawVectorIcon(ctx, 'bolt', bx + 16 * scale, by + badgeH * 0.5, 13 * scale, COLORS.verbAmber);
       ctx.font = `900 ${this.fs(11.5, scale, 11)}px ${FONT_STACK}`;
-      ctx.fillStyle = '#B45309';
+      ctx.fillStyle = COLORS.verbAmberDark;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
@@ -3572,14 +3493,13 @@ export class CanvasRenderer {
       );
     }
 
-    // Bottom defense danger glow when a banner gets close to bottom (single unified warning text lives in drawArenaDispatchTrack)
+    // Bottom defense danger band when a banner gets close to bottom (flat stepped warning band, zero gradient)
     if (speedTel.dangerRatio > 0) {
-      const warnH = Math.round(36 * scale);
-      const warnGrad = ctx.createLinearGradient(0, r.y + r.h - warnH, 0, r.y + r.h);
-      warnGrad.addColorStop(0, 'rgba(220, 38, 38, 0)');
-      warnGrad.addColorStop(1, `rgba(220, 38, 38, ${(0.32 * speedTel.dangerRatio).toFixed(2)})`);
-      ctx.fillStyle = warnGrad;
-      ctx.fillRect(r.x, r.y + r.h - warnH, r.w, warnH);
+      const warnH = Math.round(22 * scale);
+      ctx.fillStyle = `rgba(220, 38, 38, ${(0.08 * speedTel.dangerRatio).toFixed(2)})`;
+      ctx.fillRect(r.x, r.y + r.h - warnH, r.w, warnH * 0.5);
+      ctx.fillStyle = `rgba(220, 38, 38, ${(0.18 * speedTel.dangerRatio).toFixed(2)})`;
+      ctx.fillRect(r.x, r.y + r.h - warnH * 0.5, r.w, warnH * 0.5);
     }
 
     // Draw all falling work-chat banners
@@ -3633,13 +3553,12 @@ export class CanvasRenderer {
     const { arenaRect: r, scale } = core.layout;
     const inOverdrive = core.overdriveTimer > 0;
 
-    // 1. Subtle Top Cast Shadow from the Oak Desk Apron (grounds Top Zone -> Middle Arena rhythm)
-    const topShadowH = Math.round(12 * scale);
-    const topShGrad = ctx.createLinearGradient(0, r.y, 0, r.y + topShadowH);
-    topShGrad.addColorStop(0, 'rgba(74, 53, 32, 0.14)');
-    topShGrad.addColorStop(1, 'rgba(74, 53, 32, 0)');
-    ctx.fillStyle = topShGrad;
-    ctx.fillRect(r.x, r.y, r.w, topShadowH);
+    // 1. Subtle crisp desk-ledge shadow strip under the oak desk apron (matte two-step strip, zero gradient)
+    const ledgeH = Math.round(4 * scale);
+    ctx.fillStyle = 'rgba(74, 53, 32, 0.11)';
+    ctx.fillRect(r.x, r.y, r.w, ledgeH);
+    ctx.fillStyle = 'rgba(74, 53, 32, 0.04)';
+    ctx.fillRect(r.x, r.y + ledgeH, r.w, ledgeH);
 
     // 2. Inset Tactile Cutting-Mat Frame (eliminates empty middle-stage void while preserving clean slicing stage)
     const matPadX = Math.round(10 * scale);
@@ -3923,13 +3842,13 @@ export class CanvasRenderer {
     );
     ctx.restore();
 
-    // Progressive looming drop shadow (heavier & deeper as Boss's words close in)
-    ctx.save();
-    ctx.shadowColor = isCriticalClose
-      ? 'rgba(185, 28, 28, 0.28)'
-      : `rgba(74, 53, 32, ${(0.14 + approachRatio * 0.14).toFixed(2)})`;
-    ctx.shadowBlur = (6 + approachRatio * 9) * scale;
-    ctx.shadowOffsetY = (2.5 + approachRatio * 6) * scale;
+    // Crisp hard-edge bottom lip shadow (thickens subtly as card approaches, zero shadowBlur)
+    const hardOffY = (2 + approachRatio * 2.5) * scale;
+    const hardShadowCol = isCriticalClose
+      ? 'rgba(185, 28, 28, 0.22)'
+      : `rgba(74, 53, 32, ${(0.13 + approachRatio * 0.09).toFixed(2)})`;
+    this.fillRoundRect(ctx, banner.x, banner.y + hardOffY, banner.w, banner.h, rad, hardShadowCol);
+
     const cardBg =
       banner.hitFlash > 0.2
         ? '#FEF3C7'
@@ -3939,7 +3858,6 @@ export class CanvasRenderer {
         ? '#FFF5F5'
         : '#FCF7EC';
     this.fillRoundRect(ctx, banner.x, banner.y, banner.w, banner.h, rad, cardBg);
-    ctx.restore();
 
     const cardBorder =
       isMentionAll || isCriticalClose
@@ -4245,41 +4163,29 @@ export class CanvasRenderer {
       : '#C2AA86';
     this.fillRoundRect(ctx, tx, ty + lipOff, tw, faceH, rad, lipColor);
 
-    // Tile Body — distinct warm amber paper for VERB vs crisp cool parchment-blue for SUB
-    let bodyFill: string | CanvasGradient = '#FFFFFF';
+    // Tile Body — strictly calm matte paper tints (zero linear gradients, never floods saturated fills)
+    let bodyFill: string = COLORS.paperPure;
     let borderColor = '#8A6C49';
     if (isGold) {
-      const goldGrad = ctx.createLinearGradient(0, ty, 0, ty + faceH);
-      goldGrad.addColorStop(0, '#FEF9C3');
-      goldGrad.addColorStop(1, '#FDE68A');
-      bodyFill = goldGrad;
-      borderColor = '#D97706';
+      bodyFill = '#FEF3C7';
+      borderColor = COLORS.verbAmber;
     } else if (isFakeGold) {
       bodyFill = '#FEF9C3';
       borderColor = '#9333EA';
     } else if (isFreeze) {
       bodyFill = '#E0F2FE';
-      borderColor = '#0284C7';
+      borderColor = COLORS.selfBlue;
     } else if (isGarbled) {
       bodyFill = '#E2E8F0';
       borderColor = '#64748B';
     } else if (isVerbTile) {
-      const verbGrad = ctx.createLinearGradient(0, ty, 0, ty + faceH);
-      verbGrad.addColorStop(0, '#FFFDF5');
-      verbGrad.addColorStop(1, '#FDECC7');
-      bodyFill = verbGrad;
+      bodyFill = '#FFF8EB';
       borderColor = highlightNeededVerb ? '#EA580C' : '#C26617';
     } else if (isSubTile) {
-      const subGrad = ctx.createLinearGradient(0, ty, 0, ty + faceH);
-      subGrad.addColorStop(0, '#FAFDFF');
-      subGrad.addColorStop(1, '#EAF4FC');
-      bodyFill = subGrad;
+      bodyFill = '#F2F8FC';
       borderColor = matchesWeakness ? wkPal.accent : '#6B9AB8';
     } else {
-      const tileGrad = ctx.createLinearGradient(0, ty, 0, ty + faceH);
-      tileGrad.addColorStop(0, '#FFFDF9');
-      tileGrad.addColorStop(1, '#F4ECFA');
-      bodyFill = tileGrad;
+      bodyFill = '#FAF6FD';
       borderColor = matchesWeakness ? wkPal.accent : '#8B65C7';
     }
 
@@ -4396,7 +4302,7 @@ export class CanvasRenderer {
       ctx.fillText(tok.text, tx + tw * 0.5, ty + faceH * 0.42);
     }
 
-    // High-contrast POS micro-badge at bottom-right (solid amber pill for 动 / 热词 so verbs pop at a glance!)
+    // Restrained POS micro-badge at bottom-right: calm pastel chips at rest, solid accent ONLY when actively spotlighted!
     if (!isGarbled) {
       const posLabel = tok.isCompound
         ? '热词'
@@ -4405,19 +4311,22 @@ export class CanvasRenderer {
         : tok.posTag === 'VERB'
         ? '动'
         : '标';
-      const posPillBg =
-        tok.isCompound
-          ? highlightNeededVerb
-            ? '#DC2626'
-            : '#EA580C'
-          : tok.posTag === 'VERB'
-          ? highlightNeededVerb
-            ? '#EA580C'
-            : '#D97706'
-          : tok.posTag === 'SUB'
-          ? '#DCEFFA'
-          : '#EFE2FC';
-      const posPillText = tok.posTag === 'VERB' || tok.isCompound ? '#FFFFFF' : posColor;
+      const posPillBg = highlightNeededVerb
+        ? '#EA580C'
+        : tok.isCompound
+        ? '#FFEDD5'
+        : tok.posTag === 'VERB'
+        ? '#FEF3C7'
+        : tok.posTag === 'SUB'
+        ? '#DCEFFA'
+        : '#EFE2FC';
+      const posPillText = highlightNeededVerb
+        ? '#FFFFFF'
+        : tok.isCompound
+        ? '#C2410C'
+        : tok.posTag === 'VERB'
+        ? COLORS.verbAmberDark
+        : posColor;
       const badgeW = Math.round((tok.isCompound ? 20.5 : tok.posTag === 'VERB' ? 12.2 : 11.2) * scale);
       const badgeH = Math.round((tok.posTag === 'VERB' ? 11 : 10.2) * scale);
       const bx = tx + tw - badgeW - 2.1 * scale;
@@ -4432,9 +4341,9 @@ export class CanvasRenderer {
   }
 
   private getPosTagColor(tag: WordPosTag): string {
-    if (tag === 'SUB') return '#0284C7';
-    if (tag === 'VERB') return '#D97706';
-    return '#7C3AED';
+    if (tag === 'SUB') return COLORS.selfBlue;
+    if (tag === 'VERB') return COLORS.verbAmber;
+    return COLORS.punctViolet;
   }
 
   private drawTutorialOverlay(ctx: CanvasRenderingContext2D, core: GameCore): void {
@@ -4745,30 +4654,33 @@ export class CanvasRenderer {
     ctx.translate(tipX, tipY);
     ctx.rotate(angle);
 
-    // Drop shadow behind comic gloved hand pointer
-    ctx.shadowColor = 'rgba(42, 26, 12, 0.34)';
-    ctx.shadowBlur = 5 * s;
-    ctx.shadowOffsetX = 1.5 * s;
-    ctx.shadowOffsetY = 3 * s;
+    const drawHandContour = () => {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(-3.2 * s, 0.8 * s, -3.6 * s, 5.5 * s, -2.8 * s, 11 * s);
+      ctx.lineTo(-6.2 * s, 9.2 * s);
+      ctx.bezierCurveTo(-8.6 * s, 8.6 * s, -10.2 * s, 11.2 * s, -8.5 * s, 14 * s);
+      ctx.lineTo(-3.4 * s, 21.5 * s);
+      ctx.quadraticCurveTo(2.5 * s, 24.5 * s, 9.5 * s, 21.5 * s);
+      ctx.lineTo(11.6 * s, 12.5 * s);
+      ctx.bezierCurveTo(12.2 * s, 9.5 * s, 8.5 * s, 8.2 * s, 6.2 * s, 9.2 * s);
+      ctx.lineTo(3.2 * s, 10.2 * s);
+      ctx.bezierCurveTo(3.8 * s, 5.2 * s, 3.2 * s, 0.8 * s, 0, 0);
+      ctx.closePath();
+    };
 
-    // Index finger pointing right at (0, 0) + compact cartoon palm & cuff
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(-3.2 * s, 0.8 * s, -3.6 * s, 5.5 * s, -2.8 * s, 11 * s);
-    ctx.lineTo(-6.2 * s, 9.2 * s);
-    ctx.bezierCurveTo(-8.6 * s, 8.6 * s, -10.2 * s, 11.2 * s, -8.5 * s, 14 * s);
-    ctx.lineTo(-3.4 * s, 21.5 * s);
-    ctx.quadraticCurveTo(2.5 * s, 24.5 * s, 9.5 * s, 21.5 * s);
-    ctx.lineTo(11.6 * s, 12.5 * s);
-    ctx.bezierCurveTo(12.2 * s, 9.5 * s, 8.5 * s, 8.2 * s, 6.2 * s, 9.2 * s);
-    ctx.lineTo(3.2 * s, 10.2 * s);
-    ctx.bezierCurveTo(3.8 * s, 5.2 * s, 3.2 * s, 0.8 * s, 0, 0);
-    ctx.closePath();
-
-    ctx.fillStyle = '#FFFDF7';
+    // Crisp hard comic offset shadow behind pointer hand (zero shadowBlur)
+    ctx.save();
+    ctx.translate(1.4 * s, 2.4 * s);
+    drawHandContour();
+    ctx.fillStyle = 'rgba(42, 26, 12, 0.22)';
     ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.strokeStyle = '#4A3520';
+    ctx.restore();
+
+    drawHandContour();
+    ctx.fillStyle = COLORS.paperPure;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.inkDark;
     ctx.lineWidth = Math.max(1.6, 1.9 * s);
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -4798,19 +4710,16 @@ export class CanvasRenderer {
       scale,
     } = core.layout;
 
-    // Warm tactile stationery ledger background with subtle paper grain
-    const grad = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-    grad.addColorStop(0, '#F5EFE3');
-    grad.addColorStop(1, '#E8DEC9');
-    ctx.fillStyle = grad;
+    // Matte tactile stationery ledger background (no gradient)
+    ctx.fillStyle = COLORS.stageBgDeep;
     ctx.fillRect(r.x, r.y, r.w, r.h);
     this.drawKraftGrain(ctx, r.x, r.y, r.w, r.h, 91, scale);
 
     // Subtle desk ledge bevel dividing cutting mat and lower control deck
     ctx.fillStyle = 'rgba(255, 253, 247, 0.65)';
     ctx.fillRect(r.x, r.y + 1.5, r.w, 1.5);
-    ctx.strokeStyle = '#8C704E';
-    ctx.lineWidth = 1.65;
+    ctx.strokeStyle = COLORS.folderBorderSoft;
+    ctx.lineWidth = CARD_STROKE_W - 0.25;
     ctx.beginPath();
     ctx.moveTo(r.x, r.y);
     ctx.lineTo(r.x + r.w, r.y);
@@ -4910,13 +4819,8 @@ export class CanvasRenderer {
           );
         }
 
-        // Tactile keycap 3D lip contained within sr.h + subtle paper drop shadow
-        ctx.save();
-        ctx.shadowColor = 'rgba(74, 53, 32, 0.12)';
-        ctx.shadowBlur = 4 * scale;
-        ctx.shadowOffsetY = 1.5 * scale;
+        // Crisp tactile keycap 3D lip contained within sr.h (zero shadowBlur)
         this.fillRoundRect(ctx, sr.x, sr.y + lipH, sr.w, faceH, rad, lipColor);
-        ctx.restore();
 
         this.fillRoundRect(ctx, sr.x, sr.y + yOff, sr.w, faceH, rad, fillColor);
         // Subtle top paper specular rim inside keycap face
@@ -5043,25 +4947,18 @@ export class CanvasRenderer {
       }
     }
 
-    // 3. Recessed Kraft Counter-Sentence Pocket Frame + Slots
+    // 3. Recessed Kraft Counter-Sentence Pocket Frame + Slots (matte recessed base, zero gradients)
     const trayRad = Math.round(11 * scale);
-    // Subtle outer paper rim highlight below pocket
     this.fillRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y + 1.5, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, 'rgba(255, 253, 247, 0.55)');
-    const trayGrad = ctx.createLinearGradient(0, sentenceFrameRect.y, 0, sentenceFrameRect.y + sentenceFrameRect.h);
-    trayGrad.addColorStop(0, '#E2D3B8');
-    trayGrad.addColorStop(1, '#EAE0CB');
-    this.fillRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, trayGrad);
+    this.fillRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, '#E5D9C3');
     ctx.save();
     this.roundRectPath(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad);
     ctx.clip();
-    // Soft recessed top inner shadow inside stationery pocket
-    const pocketShadow = ctx.createLinearGradient(0, sentenceFrameRect.y, 0, sentenceFrameRect.y + 6 * scale);
-    pocketShadow.addColorStop(0, 'rgba(74, 53, 32, 0.14)');
-    pocketShadow.addColorStop(1, 'rgba(74, 53, 32, 0)');
-    ctx.fillStyle = pocketShadow;
-    ctx.fillRect(sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, 6 * scale);
+    // Crisp flat recessed top lip shadow inside pocket
+    ctx.fillStyle = 'rgba(74, 53, 32, 0.10)';
+    ctx.fillRect(sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, 3 * scale);
     ctx.restore();
-    this.strokeRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, '#B59A73', 1.45);
+    this.strokeRoundRect(ctx, sentenceFrameRect.x, sentenceFrameRect.y, sentenceFrameRect.w, sentenceFrameRect.h, trayRad, '#B59A73', DETAIL_STROKE_W + 0.2);
 
     for (let i = 0; i < sentenceSlotRects.length; i++) {
       this.drawSentenceSlot(ctx, core, i, sentenceSlotRects[i]);
@@ -5214,10 +5111,7 @@ export class CanvasRenderer {
     const frac = Math.max(0, Math.min(1, core.rebelEnergy / 100));
     if (frac > 0) {
       const fillW = Math.max(innerH, innerW * frac);
-      const grad = ctx.createLinearGradient(innerX, 0, innerX + innerW, 0);
-      grad.addColorStop(0, '#FACC15');
-      grad.addColorStop(1, '#F59E0B');
-      this.fillRoundRect(ctx, innerX, innerY, fillW, innerH, 4.5 * scale, grad);
+      this.fillRoundRect(ctx, innerX, innerY, fillW, innerH, 4.5 * scale, '#F59E0B');
       ctx.save();
       this.roundRectPath(ctx, innerX, innerY, fillW, innerH, 4.5 * scale);
       ctx.clip();
@@ -5430,13 +5324,10 @@ export class CanvasRenderer {
       ctx.textBaseline = 'middle';
       ctx.fillText('先选好字装槽 · 再点甩回去！', r.x + r.w * 0.5, r.y + r.h * 0.5 + 0.4);
     } else if (!isFormed) {
-      // State 1: Loaded but unformed — warm clickable amber-ochre with modest elevation (clearly weaker than formed CTA)
+      // State 1: Loaded but unformed — warm flat amber-ochre with modest hard lip
       this.fillRoundRect(ctx, r.x, r.y + lipH, r.w, faceH, rad, '#A36222');
-      const warnGrad = ctx.createLinearGradient(0, r.y + yOff, 0, r.y + yOff + faceH);
-      warnGrad.addColorStop(0, '#E39A3B');
-      warnGrad.addColorStop(1, '#CC7A24');
-      this.fillRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, warnGrad);
-      this.strokeRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, '#5C4328', 1.65);
+      this.fillRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, '#D9872B');
+      this.strokeRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, COLORS.inkBody, CARD_STROKE_W - 0.25);
 
       const cx = r.x + r.w * 0.5;
       const cy = r.y + yOff + faceH * 0.5;
@@ -5445,26 +5336,15 @@ export class CanvasRenderer {
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(74, 53, 32, 0.35)';
       ctx.fillText('直接甩回去（未成句）', cx, cy + 1.2 * scale);
-      ctx.fillStyle = '#FFFDF7';
+      ctx.fillStyle = COLORS.paperPure;
       ctx.fillText('直接甩回去（未成句）', cx, cy + 0.3);
     } else {
-      // State 2: Formed Combo Ready — High-impact Hero CTA tinted by intent (Crimson反杀 / Sky-Blue认命)
-      const lipFill = isSelfFamily ? '#075985' : COLORS.coralLip;
-      const gradTop = isSelfFamily ? '#22B2EE' : '#F34B59';
-      const gradBot = isSelfFamily ? '#0284C7' : '#D72334';
-      const glowCol = isSelfFamily ? 'rgba(2, 132, 199, 0.28)' : 'rgba(180, 24, 40, 0.28)';
+      // State 2: Formed Combo Ready — High-impact Matte Hero CTA (Crimson反杀 / Sky-Blue认命, zero blur/gradient)
+      const lipFill = isSelfFamily ? '#075985' : COLORS.ctaRedLip;
+      const faceFill = isSelfFamily ? COLORS.selfBlue : COLORS.ctaRed;
 
-      ctx.save();
-      ctx.shadowColor = glowCol;
-      ctx.shadowBlur = 9 * scale;
-      ctx.shadowOffsetY = 3 * scale;
       this.fillRoundRect(ctx, r.x, r.y + lipH, r.w, faceH, rad, lipFill);
-      ctx.restore();
-
-      const grad = ctx.createLinearGradient(0, r.y + yOff, 0, r.y + yOff + faceH);
-      grad.addColorStop(0, gradTop);
-      grad.addColorStop(1, gradBot);
-      this.fillRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, grad);
+      this.fillRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, faceFill);
 
       // Gentle animated diagonal paper-gloss sweep when combo is ready to smash
       ctx.save();
@@ -5482,7 +5362,7 @@ export class CanvasRenderer {
       ctx.fill();
       ctx.restore();
 
-      this.strokeRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, '#4A3520', 2.0);
+      this.strokeRoundRect(ctx, r.x, r.y + yOff, r.w, faceH, rad, COLORS.inkDark, Math.max(2.2, OUTER_STROKE_W * 0.78));
       this.strokeRoundRect(
         ctx,
         r.x + 2.2 * scale,
@@ -5598,20 +5478,19 @@ export class CanvasRenderer {
       ctx.rotate(tilt);
       ctx.scale(tileScale, tileScale);
 
-      // Lifted shadow proportional to arc height
-      ctx.save();
-      ctx.shadowColor = 'rgba(59, 40, 24, 0.24)';
-      ctx.shadowBlur = (6 + arcLift * 8) * scale;
-      ctx.shadowOffsetY = (3 + arcLift * 6) * scale;
+      // Crisp hard-edge lifted paper offset shadow proportional to arc height (zero shadowBlur)
+      const liftOffX = (1.5 + arcLift * 2) * scale;
+      const liftOffY = (2.5 + arcLift * 4) * scale;
+      this.fillRoundRect(ctx, -w * 0.5 + liftOffX, -h * 0.5 + liftOffY, w, h, rad, 'rgba(59, 40, 24, 0.18)');
+
       const tileFill = f.isKeyword
-        ? '#FEF08A'
+        ? '#FEF3C7'
         : f.posTag === 'VERB'
-        ? '#FFF5DF'
+        ? '#FFF8EB'
         : f.posTag === 'SUB'
-        ? '#F0F9FF'
-        : '#FAF5FF';
+        ? '#F2F8FC'
+        : '#FAF6FD';
       this.fillRoundRect(ctx, -w * 0.5, -h * 0.5, w, h, rad, tileFill);
-      ctx.restore();
 
       // Clipped top POS ribbon
       ctx.save();
@@ -5886,28 +5765,17 @@ export class CanvasRenderer {
     const y = cy - cardH * 0.5;
     const rad = Math.round(14 * scale);
 
-    // Tilted kraft backing sheet for layered paper depth
+    // Tilted kraft backing sheet for layered paper depth (zero shadowBlur)
     ctx.save();
     ctx.translate(cx, cy + 4 * scale);
     ctx.rotate(-0.032);
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.18)';
-    ctx.shadowBlur = 10 * scale;
-    ctx.shadowOffsetY = 4 * scale;
-    this.fillRoundRect(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, rad, '#DFC498');
-    ctx.restore();
-    ctx.save();
-    ctx.translate(cx, cy + 4 * scale);
-    ctx.rotate(-0.032);
-    this.strokeRoundRect(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, rad, '#8C6D46', 1.5);
+    this.fillRoundRect(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, rad, COLORS.folderBase);
+    this.strokeRoundRect(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, rad, COLORS.folderBorderSoft, 1.5);
     ctx.restore();
 
-    // Main ivory ruled index card
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.22)';
-    ctx.shadowBlur = 14 * scale;
-    ctx.shadowOffsetY = 5 * scale;
-    this.fillRoundRect(ctx, x, y, cardW, cardH, rad, '#FFFDF7');
-    ctx.restore();
+    // Main ivory ruled index card with crisp hard bottom lip
+    this.fillRoundRect(ctx, x, y + 3.5 * scale, cardW, cardH, rad, 'rgba(74, 53, 32, 0.20)');
+    this.fillRoundRect(ctx, x, y, cardW, cardH, rad, COLORS.paperPure);
 
     // Subtle ruled lines clipped inside card
     ctx.save();
@@ -6123,14 +5991,11 @@ export class CanvasRenderer {
 
     ctx.globalAlpha = ease;
 
-    // 1. Manila Folder Header Card
+    // 1. Manila Folder Header Card (matte paper, zero gradient)
     const hdrX = Math.round(cx - cardW * 0.5);
-    this.fillRoundRect(ctx, hdrX, curY + 3 * scale, cardW, headerH, 12 * scale, 'rgba(30, 20, 10, 0.28)');
-    const hdrGrad = ctx.createLinearGradient(0, curY, 0, curY + headerH);
-    hdrGrad.addColorStop(0, '#FFFDF7');
-    hdrGrad.addColorStop(1, '#F6ECD8');
-    this.fillRoundRect(ctx, hdrX, curY, cardW, headerH, 12 * scale, hdrGrad);
-    this.strokeRoundRect(ctx, hdrX, curY, cardW, headerH, 12 * scale, '#7C5C38', 2.0);
+    this.fillRoundRect(ctx, hdrX, curY + 3 * scale, cardW, headerH, 12 * scale, 'rgba(30, 20, 10, 0.24)');
+    this.fillRoundRect(ctx, hdrX, curY, cardW, headerH, 12 * scale, COLORS.paperPure);
+    this.strokeRoundRect(ctx, hdrX, curY, cardW, headerH, 12 * scale, COLORS.folderBorder, CARD_STROKE_W);
 
     // Top paper tab pill
     const tabW = Math.round(112 * scale);
@@ -6138,7 +6003,7 @@ export class CanvasRenderer {
     this.fillRoundRect(ctx, cx - tabW * 0.5, curY - tabH * 0.55, tabW, tabH, 6 * scale, '#F59E0B');
     this.strokeRoundRect(ctx, cx - tabW * 0.5, curY - tabH * 0.55, tabW, tabH, 6 * scale, '#5C4328', 1.5);
     ctx.font = `900 ${this.fs(10.2, scale, 9.2)}px ${FONT_STACK}`;
-    ctx.fillStyle = '#FFFDF7';
+    ctx.fillStyle = COLORS.paperPure;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(`第 ${core.bossWaveIndex + 1} 波破盾奖励`, cx, curY - tabH * 0.55 + tabH * 0.5 + 0.4);
@@ -6154,7 +6019,7 @@ export class CanvasRenderer {
     if (hasOwned) {
       const ownedNames = core.activeRunPerks.map((p) => p.title).join(' · ');
       ctx.font = `800 ${this.fs(9.6, scale, 8.8)}px ${FONT_STACK}`;
-      ctx.fillStyle = '#B45309';
+      ctx.fillStyle = COLORS.verbAmberDark;
       ctx.fillText(
         this.truncateText(ctx, `本局已贴：${ownedNames}`, cardW - 22 * scale),
         cx,
@@ -6186,13 +6051,8 @@ export class CanvasRenderer {
       ctx.rotate(tilts[i % tilts.length]);
       ctx.translate(-(cardRect.x + cardRect.w * 0.5), -(cardRect.y + cardRect.h * 0.5));
 
-      // Drop shadow & tactile bottom lip
-      ctx.save();
-      ctx.shadowColor = 'rgba(26, 18, 10, 0.28)';
-      ctx.shadowBlur = 9 * scale;
-      ctx.shadowOffsetY = 4 * scale;
+      // Crisp tactile bottom lip (zero shadowBlur)
       this.fillRoundRect(ctx, cardRect.x, cardRect.y + lipH, cardRect.w, faceH, rad, perk.accentColor);
-      ctx.restore();
 
       // Sticky-note body
       this.fillRoundRect(ctx, cardRect.x, cardRect.y + yOff, cardRect.w, faceH, rad, perk.paperBg);
@@ -6308,19 +6168,19 @@ export class CanvasRenderer {
     this.strokeRoundRect(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, rad, '#8C6D46', 1.5);
     ctx.restore();
 
-    // Manila folder modal card
+    // Crisp hard-edge Manila folder offset + flat archival cream sheet (zero shadowBlur)
     ctx.save();
-    ctx.shadowColor = 'rgba(18, 12, 6, 0.36)';
-    ctx.shadowBlur = 18 * scale;
-    ctx.shadowOffsetY = 6 * scale;
+    ctx.translate(0, 4 * scale);
     this.drawManilaFolderPath(ctx, x, y, cardW, cardH, tabW, tabH, rad);
-    ctx.fillStyle = '#FCF9F2';
+    ctx.fillStyle = COLORS.folderDark;
     ctx.fill();
     ctx.restore();
 
     this.drawManilaFolderPath(ctx, x, y, cardW, cardH, tabW, tabH, rad);
-    ctx.strokeStyle = '#4A3520';
-    ctx.lineWidth = 2.2;
+    ctx.fillStyle = COLORS.paperSoft;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.inkDark;
+    ctx.lineWidth = Math.max(2, OUTER_STROKE_W * 0.78);
     ctx.stroke();
 
     // Binder eyelet inside tab
@@ -6496,38 +6356,10 @@ export class CanvasRenderer {
     const upperBg = bgColor.toUpperCase();
     const isLight = upperBg === '#FAF5EC' || upperBg === '#FBF7EE';
 
-    // Ambient soft drop shadow + chunky 3D bottom lip
-    ctx.save();
-    ctx.shadowColor = isLight ? 'rgba(74, 53, 32, 0.14)' : 'rgba(42, 26, 12, 0.24)';
-    ctx.shadowBlur = (isLight ? 5 : 8) * scale;
-    ctx.shadowOffsetY = (isLight ? 2 : 3.5) * scale;
-    this.fillRoundRect(ctx, rect.x, rect.y + 3.8 * scale, rect.w, rect.h, rad, isLight ? '#D9C9AE' : borderColor);
-    ctx.restore();
+    // Crisp chunky 3D paper-press bottom lip (matte flat, zero shadowBlur & zero gradient)
+    this.fillRoundRect(ctx, rect.x, rect.y + 3.6 * scale, rect.w, rect.h, rad, isLight ? '#D9C9AE' : borderColor);
 
-    // Subtle vertical gradient for colored CTAs so buttons match the tactile hero look
-    let fillStyle: string | CanvasGradient = bgColor;
-    if (!isLight) {
-      const grad = ctx.createLinearGradient(0, rect.y + yOff, 0, rect.y + yOff + rect.h);
-      if (upperBg === '#E83E4C') {
-        grad.addColorStop(0, '#F24957');
-        grad.addColorStop(1, '#DA2B3A');
-      } else if (upperBg === '#059669') {
-        grad.addColorStop(0, '#10B981');
-        grad.addColorStop(1, '#059669');
-      } else if (upperBg === '#D97706') {
-        grad.addColorStop(0, '#F59E0B');
-        grad.addColorStop(1, '#D97706');
-      } else if (upperBg === '#4D82A8') {
-        grad.addColorStop(0, '#5A90B8');
-        grad.addColorStop(1, '#437599');
-      } else {
-        grad.addColorStop(0, bgColor);
-        grad.addColorStop(1, bgColor);
-      }
-      fillStyle = grad;
-    }
-
-    this.fillRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, fillStyle);
+    this.fillRoundRect(ctx, rect.x, rect.y + yOff, rect.w, rect.h, rad, bgColor);
     this.strokeRoundRect(
       ctx,
       rect.x,
@@ -6535,8 +6367,8 @@ export class CanvasRenderer {
       rect.w,
       rect.h,
       rad,
-      isLight ? borderColor : '#4A3520',
-      isLight ? 1.5 : 2
+      isLight ? borderColor : COLORS.inkDark,
+      isLight ? DETAIL_STROKE_W * 1.15 : CARD_STROKE_W
     );
 
     if (!isLight) {
@@ -6547,8 +6379,8 @@ export class CanvasRenderer {
         rect.w - 4 * scale,
         rect.h - 4 * scale,
         rad - 2 * scale,
-        'rgba(255, 255, 255, 0.30)',
-        1.2
+        'rgba(255, 255, 255, 0.26)',
+        1.15
       );
     }
 
@@ -6628,32 +6460,21 @@ export class CanvasRenderer {
     this.strokeRoundRect(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, rad, '#A3845B', 1.3);
     ctx.restore();
 
-    // Main Appraisal Manila Sheet
-    ctx.save();
-    ctx.shadowColor = 'rgba(18, 12, 6, 0.36)';
-    ctx.shadowBlur = 18 * scale;
-    ctx.shadowOffsetY = 6 * scale;
-    this.fillRoundRect(ctx, cardX, cardY, cardW, cardH, rad, '#FCF9F2');
-    ctx.restore();
+    // Main Appraisal Manila Sheet with crisp hard paper offset (zero shadowBlur & zero gradient)
+    this.fillRoundRect(ctx, cardX, cardY + 4 * scale, cardW, cardH, rad, COLORS.folderDark);
+    this.fillRoundRect(ctx, cardX, cardY, cardW, cardH, rad, COLORS.paperSoft);
     this.drawKraftGrain(ctx, cardX, cardY, cardW, cardH, 63, scale);
 
-    // Header Banner with paper-printed sheen / celebration accents
+    // Flat archival Header Banner
     const headerH = Math.round(62 * sv);
     ctx.save();
     this.roundRectPath(ctx, cardX, cardY, cardW, cardH, rad);
     ctx.clip();
-    const hdrGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + headerH);
-    if (s.victory) {
-      hdrGrad.addColorStop(0, '#16BA84');
-      hdrGrad.addColorStop(1, '#059265');
-    } else if (s.outcome === 'overtime_fail') {
-      hdrGrad.addColorStop(0, '#F59E0B');
-      hdrGrad.addColorStop(1, '#D97706');
-    } else {
-      hdrGrad.addColorStop(0, '#EF4444');
-      hdrGrad.addColorStop(1, '#D12B39');
-    }
-    ctx.fillStyle = hdrGrad;
+    ctx.fillStyle = s.victory
+      ? COLORS.emerald
+      : s.outcome === 'overtime_fail'
+      ? COLORS.verbAmber
+      : COLORS.ctaRed;
     ctx.fillRect(cardX, cardY, cardW, headerH);
 
     if (s.victory) {
@@ -6718,13 +6539,9 @@ export class CanvasRenderer {
     ctx.save();
     ctx.translate(stampCx, stampCy);
     ctx.rotate(-0.075);
-    ctx.save();
-    ctx.shadowColor = 'rgba(26, 18, 10, 0.26)';
-    ctx.shadowBlur = 6 * scale;
-    ctx.shadowOffsetY = 2.5 * scale;
+    this.fillRoundRect(ctx, -stampW * 0.5, -stampH * 0.5 + 2.2 * scale, stampW, stampH, 8 * scale, COLORS.folderDark);
     this.fillRoundRect(ctx, -stampW * 0.5, -stampH * 0.5, stampW, stampH, 8 * scale, '#FFFDF6');
-    ctx.restore();
-    this.strokeRoundRect(ctx, -stampW * 0.5, -stampH * 0.5, stampW, stampH, 8 * scale, '#4A3520', 1.8);
+    this.strokeRoundRect(ctx, -stampW * 0.5, -stampH * 0.5, stampW, stampH, 8 * scale, COLORS.inkDark, CARD_STROKE_W);
     this.strokeRoundRect(ctx, -stampW * 0.5 + 2.8, -stampH * 0.5 + 2.8, stampW - 5.6, stampH - 5.6, 5.5 * scale, stampInk, 1.15);
 
     ctx.font = `800 ${this.fs(8, scale, 7.5)}px ${FONT_STACK}`;
@@ -6968,13 +6785,9 @@ export class CanvasRenderer {
     this.strokeRoundRect(ctx, -quoteBoxRect.w * 0.5, -quoteBoxRect.h * 0.5, quoteBoxRect.w, quoteBoxRect.h, 10 * scale, '#C7B28E', 1.2);
     ctx.restore();
 
-    // Main quote memo card with soft shadow
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.14)';
-    ctx.shadowBlur = 9 * scale;
-    ctx.shadowOffsetY = 3.5 * scale;
-    this.fillRoundRect(ctx, quoteBoxRect.x, quoteBoxRect.y, quoteBoxRect.w, quoteBoxRect.h, 10 * scale, '#FFFDF7');
-    ctx.restore();
+    // Main quote memo card with crisp bottom paper lip (zero shadowBlur)
+    this.fillRoundRect(ctx, quoteBoxRect.x, quoteBoxRect.y + 2.5 * scale, quoteBoxRect.w, quoteBoxRect.h, 10 * scale, '#D8C6A7');
+    this.fillRoundRect(ctx, quoteBoxRect.x, quoteBoxRect.y, quoteBoxRect.w, quoteBoxRect.h, 10 * scale, COLORS.paperPure);
 
     // Faint horizontal notebook lines clipped inside quote memo
     ctx.save();
@@ -7105,13 +6918,9 @@ export class CanvasRenderer {
     const hookAccent = s.nearMissUrgent ? '#D12B39' : '#D19334';
     const hookInk = s.nearMissUrgent ? '#7A2229' : '#6B4C1F';
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.12)';
-    ctx.shadowBlur = 6 * scale;
-    ctx.shadowOffsetY = 2.5 * scale;
+    this.fillRoundRect(ctx, hookRect.x, hookRect.y + 2 * scale, hookRect.w, hookRect.h, 7 * scale, s.nearMissUrgent ? '#DFC1C4' : '#DECBA1');
     this.fillRoundRect(ctx, hookRect.x, hookRect.y, hookRect.w, hookRect.h, 7 * scale, hookBg);
-    ctx.restore();
-    this.strokeRoundRect(ctx, hookRect.x, hookRect.y, hookRect.w, hookRect.h, 7 * scale, hookBorder, 1.25);
+    this.strokeRoundRect(ctx, hookRect.x, hookRect.y, hookRect.w, hookRect.h, 7 * scale, hookBorder, DETAIL_STROKE_W);
 
     // Left bookmark stripe + top-right micro masking tape on sticky strip
     this.fillRoundRect(ctx, hookRect.x + 1.5 * scale, hookRect.y + 4 * scale, 3.5 * scale, hookRect.h - 8 * scale, 1.75 * scale, hookAccent);
@@ -7287,13 +7096,9 @@ export class CanvasRenderer {
     this.strokeRoundRect(ctx, -modalW * 0.5, -modalH * 0.5, modalW, modalH, rad, '#A3845B', 1.3);
     ctx.restore();
 
-    // Main archival cream journal sheet
-    ctx.save();
-    ctx.shadowColor = 'rgba(18, 12, 6, 0.36)';
-    ctx.shadowBlur = 18 * scale;
-    ctx.shadowOffsetY = 6 * scale;
+    // Main archival cream journal sheet with crisp hard paper offset (zero shadowBlur & zero gradient)
+    this.fillRoundRect(ctx, mx, my + 4 * scale, modalW, modalH, rad, COLORS.folderDark);
     this.fillRoundRect(ctx, mx, my, modalW, modalH, rad, '#FCF8EE');
-    ctx.restore();
 
     // Clipped subtle dot-grid + kraft header band inside main modal frame
     const headerH = Math.round(48 * scale);
@@ -7310,21 +7115,18 @@ export class CanvasRenderer {
     }
     this.drawKraftGrain(ctx, mx, my, modalW, modalH, 81, scale);
 
-    // Unified Manila kraft header banner
-    const hdrGrad = ctx.createLinearGradient(0, my, 0, my + headerH);
-    hdrGrad.addColorStop(0, '#EFE0C2');
-    hdrGrad.addColorStop(1, '#E0C69A');
-    ctx.fillStyle = hdrGrad;
+    // Unified matte Manila kraft header banner
+    ctx.fillStyle = COLORS.folderTop;
     ctx.fillRect(mx, my, modalW, headerH);
 
     // Top paper highlight & comic bottom divider rule
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.40)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.fillRect(mx, my, modalW, 2.2);
-    ctx.fillStyle = '#4A3520';
+    ctx.fillStyle = COLORS.inkDark;
     ctx.fillRect(mx, my + headerH - 2, modalW, 2);
     ctx.restore();
 
-    this.strokeRoundRect(ctx, mx, my, modalW, modalH, rad, '#4A3520', 2.2);
+    this.strokeRoundRect(ctx, mx, my, modalW, modalH, rad, COLORS.inkDark, CARD_STROKE_W * 1.15);
 
     // Header Title Badge + Close X
     const hdrMidY = my + headerH * 0.5;
@@ -7391,14 +7193,11 @@ export class CanvasRenderer {
       const tabRad = Math.round(8 * scale);
       if (active) {
         this.fillRoundRect(ctx, tr.x, tr.y + 2 * scale, tr.w, tr.h, tabRad, '#C69D38');
-        const tabGrad = ctx.createLinearGradient(0, tr.y, 0, tr.y + tr.h);
-        tabGrad.addColorStop(0, '#FFE899');
-        tabGrad.addColorStop(1, '#F9D15C');
-        this.fillRoundRect(ctx, tr.x, tr.y, tr.w, tr.h, tabRad, tabGrad);
-        this.strokeRoundRect(ctx, tr.x, tr.y, tr.w, tr.h, tabRad, '#4A3520', 1.7);
+        this.fillRoundRect(ctx, tr.x, tr.y, tr.w, tr.h, tabRad, COLORS.goldFill);
+        this.strokeRoundRect(ctx, tr.x, tr.y, tr.w, tr.h, tabRad, COLORS.inkDark, CARD_STROKE_W * 0.9);
       } else {
         this.fillRoundRect(ctx, tr.x, tr.y + 1.5 * scale, tr.w, tr.h - 1.5 * scale, tabRad, '#F3EADF');
-        this.strokeRoundRect(ctx, tr.x, tr.y + 1.5 * scale, tr.w, tr.h - 1.5 * scale, tabRad, '#CCBCA4', 1.2);
+        this.strokeRoundRect(ctx, tr.x, tr.y + 1.5 * scale, tr.w, tr.h - 1.5 * scale, tabRad, '#CCBCA4', DETAIL_STROKE_W);
       }
       ctx.font = `${active ? '900' : '700'} ${this.fs(10.8, scale, 9.6)}px ${FONT_STACK}`;
       ctx.fillStyle = active ? '#3B2818' : '#6E5840';
@@ -7453,13 +7252,9 @@ export class CanvasRenderer {
         const cyPos = listTopY + i * (cardH + cardGap);
         const cr: Rect = { x: mx + innerPad, y: cyPos, w: contentW, h: cardH };
 
-        ctx.save();
-        ctx.shadowColor = 'rgba(74, 53, 32, 0.09)';
-        ctx.shadowBlur = 5 * scale;
-        ctx.shadowOffsetY = 2.5 * scale;
-        this.fillRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 10 * scale, unlocked ? '#FFFDF7' : '#F4EEE2');
-        ctx.restore();
-        this.strokeRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 10 * scale, unlocked ? '#C9B18A' : '#D5C7AE', 1.35);
+        this.fillRoundRect(ctx, cr.x, cr.y + 2 * scale, cr.w, cr.h, 10 * scale, unlocked ? '#DFCEB2' : '#E3D7C3');
+        this.fillRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 10 * scale, unlocked ? COLORS.paperPure : '#F4EEE2');
+        this.strokeRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 10 * scale, unlocked ? '#C9B18A' : '#D5C7AE', DETAIL_STROKE_W);
 
         // Left Boss Portrait Box (live procedural comic boss or locked silhouette)
         const portSz = Math.min(Math.round(62 * scale), cardH - Math.round(14 * scale));
@@ -7601,12 +7396,8 @@ export class CanvasRenderer {
         };
 
         if (lit) {
-          ctx.save();
-          ctx.shadowColor = 'rgba(74, 53, 32, 0.09)';
-          ctx.shadowBlur = 4 * scale;
-          ctx.shadowOffsetY = 2 * scale;
-          this.fillRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 8 * scale, '#FFFDF7');
-          ctx.restore();
+          this.fillRoundRect(ctx, cr.x, cr.y + 2 * scale, cr.w, cr.h, 8 * scale, '#DFCEB2');
+          this.fillRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 8 * scale, COLORS.paperPure);
 
           // Top category color bar clipped inside card
           ctx.save();
@@ -7689,16 +7480,9 @@ export class CanvasRenderer {
         const emptyX = mx + innerPad;
         const emptyMidY = emptyY + emptyH * 0.5;
 
-        // Warm layered memo card fill + soft drop shadow + dashed kraft outer frame
-        ctx.save();
-        ctx.shadowColor = 'rgba(74, 53, 32, 0.08)';
-        ctx.shadowBlur = 8 * scale;
-        ctx.shadowOffsetY = 3 * scale;
-        const emptyGrad = ctx.createLinearGradient(0, emptyY, 0, emptyY + emptyH);
-        emptyGrad.addColorStop(0, '#FAF4E7');
-        emptyGrad.addColorStop(1, '#F4EAD6');
-        this.fillRoundRect(ctx, emptyX, emptyY, contentW, emptyH, 11 * scale, emptyGrad);
-        ctx.restore();
+        // Warm matte layered memo card fill + crisp bottom paper lip + dashed kraft frame
+        this.fillRoundRect(ctx, emptyX, emptyY + 2.5 * scale, contentW, emptyH, 11 * scale, '#DED0B8');
+        this.fillRoundRect(ctx, emptyX, emptyY, contentW, emptyH, 11 * scale, '#F8F1E3');
 
         // Faint ruled memo lines + inner inset frame clipped inside card
         ctx.save();
@@ -7794,14 +7578,15 @@ export class CanvasRenderer {
         this.fillRoundRect(ctx, -miniW * 0.5 + 6 * scale, -miniH * 0.5 + 29 * scale, miniW - 24 * scale, 4 * scale, 2 * scale, '#E4D8C4');
         ctx.restore();
 
-        // Central golden-crimson PK badge
+        // Central golden-crimson PK badge with crisp comic drop offset (zero shadowBlur)
         ctx.save();
-        ctx.shadowColor = 'rgba(74, 53, 32, 0.22)';
-        ctx.shadowBlur = 6 * scale;
-        ctx.shadowOffsetY = 2 * scale;
-        ctx.fillStyle = '#FCD34D';
-        ctx.strokeStyle = '#4A3520';
-        ctx.lineWidth = 1.8;
+        ctx.fillStyle = COLORS.inkDark;
+        ctx.beginPath();
+        ctx.arc(cx, illuY + 6 * scale, 15 * scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = COLORS.goldFill;
+        ctx.strokeStyle = COLORS.inkDark;
+        ctx.lineWidth = CARD_STROKE_W;
         ctx.beginPath();
         ctx.arc(cx, illuY + 4 * scale, 15 * scale, 0, Math.PI * 2);
         ctx.fill();
@@ -7813,20 +7598,16 @@ export class CanvasRenderer {
         ctx.textBaseline = 'middle';
         ctx.fillText('PK', cx, illuY + 4.5 * scale);
 
-        // Sticky-note guidance panel with clear title + subtitle hierarchy
+        // Sticky-note guidance panel with crisp paper lip (zero shadowBlur)
         const noteW = contentW - Math.round(32 * scale);
         const noteH = Math.round(66 * scale);
         const noteX = Math.round(cx - noteW * 0.5);
         const noteY = Math.round(Math.max(illuY + 38 * scale, emptyMidY + 12 * scale));
 
-        ctx.save();
-        ctx.shadowColor = 'rgba(74, 53, 32, 0.11)';
-        ctx.shadowBlur = 7 * scale;
-        ctx.shadowOffsetY = 3 * scale;
-        this.fillRoundRect(ctx, noteX, noteY, noteW, noteH, 8 * scale, '#FFFDF7');
-        ctx.restore();
-        this.strokeRoundRect(ctx, noteX, noteY, noteW, noteH, 8 * scale, '#D5C2A3', 1.3);
-        this.fillRoundRect(ctx, noteX + 1.5 * scale, noteY + 7 * scale, 3.5 * scale, noteH - 14 * scale, 1.75 * scale, '#059669');
+        this.fillRoundRect(ctx, noteX, noteY + 2.5 * scale, noteW, noteH, 8 * scale, '#D8C7AB');
+        this.fillRoundRect(ctx, noteX, noteY, noteW, noteH, 8 * scale, COLORS.paperPure);
+        this.strokeRoundRect(ctx, noteX, noteY, noteW, noteH, 8 * scale, '#D5C2A3', DETAIL_STROKE_W);
+        this.fillRoundRect(ctx, noteX + 1.5 * scale, noteY + 7 * scale, 3.5 * scale, noteH - 14 * scale, 1.75 * scale, COLORS.emerald);
 
         this.drawStarIcon(ctx, noteX + 18 * scale, noteY + 23 * scale, 5 * scale, '#F59E0B', '#B45309');
         ctx.font = `900 ${this.fs(14, scale, 12.5)}px ${FONT_STACK}`;
@@ -7854,13 +7635,9 @@ export class CanvasRenderer {
           const selfScore = core.getComparableSelfScore(rv);
           const lead = selfScore >= rv.score;
 
-          ctx.save();
-          ctx.shadowColor = 'rgba(74, 53, 32, 0.09)';
-          ctx.shadowBlur = 5 * scale;
-          ctx.shadowOffsetY = 2.5 * scale;
-          this.fillRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 9 * scale, '#FFFDF7');
-          ctx.restore();
-          this.strokeRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 9 * scale, '#D4C3A8', 1.3);
+          this.fillRoundRect(ctx, cr.x, cr.y + 2 * scale, cr.w, cr.h, 9 * scale, '#DFCEB2');
+          this.fillRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 9 * scale, COLORS.paperPure);
+          this.strokeRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 9 * scale, '#D4C3A8', DETAIL_STROKE_W);
           this.fillRoundRect(ctx, cr.x + 1.5 * scale, cr.y + 8 * scale, 3.5 * scale, cr.h - 16 * scale, 1.8 * scale, lead ? '#10B981' : '#E83E4C');
 
           ctx.font = `900 ${this.fs(12.5, scale, 11)}px ${FONT_STACK}`;
@@ -7915,14 +7692,10 @@ export class CanvasRenderer {
           ? '#D92D3A'
           : '#BFA885';
 
-        // Index card paper elevation + warm cream fill
-        ctx.save();
-        ctx.shadowColor = q.pinned ? 'rgba(217, 119, 6, 0.14)' : 'rgba(74, 53, 32, 0.09)';
-        ctx.shadowBlur = 5 * scale;
-        ctx.shadowOffsetY = 2.5 * scale;
-        this.fillRoundRect(ctx, ir.x, ir.y, ir.w, ir.h, 9 * scale, q.pinned ? '#FFFBF0' : '#FFFDF7');
-        ctx.restore();
-        this.strokeRoundRect(ctx, ir.x, ir.y, ir.w, ir.h, 9 * scale, q.pinned ? '#D99B26' : '#D6C6AC', q.pinned ? 1.7 : 1.25);
+        // Index card crisp paper lip + warm cream fill (zero shadowBlur)
+        this.fillRoundRect(ctx, ir.x, ir.y + 2 * scale, ir.w, ir.h, 9 * scale, q.pinned ? '#DFC186' : '#DFCEB2');
+        this.fillRoundRect(ctx, ir.x, ir.y, ir.w, ir.h, 9 * scale, q.pinned ? '#FFFBF0' : COLORS.paperPure);
+        this.strokeRoundRect(ctx, ir.x, ir.y, ir.w, ir.h, 9 * scale, q.pinned ? '#D99B26' : '#D6C6AC', q.pinned ? 1.7 : DETAIL_STROKE_W);
 
         // Left bookmark accent stripe
         this.fillRoundRect(ctx, ir.x + 1.5 * scale, ir.y + 7 * scale, 3.5 * scale, ir.h - 14 * scale, 1.75 * scale, stripeCol);
@@ -7947,13 +7720,10 @@ export class CanvasRenderer {
         ctx.fillText(q.pinned ? '已置顶' : '置顶', pinRect.x + pinW * 0.5, pinRect.y + actH * 0.5 + 0.5);
         this.pushButton(core, `qw_pin_${i}`, pinRect, () => core.toggleQuotePin(q));
 
-        // Slate-cobalt journal button for 生成海报 (matches 切换练习 & 生成对照图)
-        this.fillRoundRect(ctx, postRect.x, postRect.y + 1.5 * scale, postRect.w, postRect.h, 6 * scale, '#2D5270');
-        const postGrad = ctx.createLinearGradient(0, postRect.y, 0, postRect.y + actH);
-        postGrad.addColorStop(0, '#5A90B8');
-        postGrad.addColorStop(1, '#437599');
-        this.fillRoundRect(ctx, postRect.x, postRect.y, postRect.w, postRect.h, 6 * scale, postGrad);
-        this.strokeRoundRect(ctx, postRect.x, postRect.y, postRect.w, postRect.h, 6 * scale, '#4A3520', 1.3);
+        // Matte slate-cobalt journal button for 生成海报 (zero gradient)
+        this.fillRoundRect(ctx, postRect.x, postRect.y + 1.5 * scale, postRect.w, postRect.h, 6 * scale, COLORS.modeBlueLip);
+        this.fillRoundRect(ctx, postRect.x, postRect.y, postRect.w, postRect.h, 6 * scale, COLORS.modeBlue);
+        this.strokeRoundRect(ctx, postRect.x, postRect.y, postRect.w, postRect.h, 6 * scale, COLORS.inkDark, DETAIL_STROKE_W);
         ctx.font = `800 ${this.fs(10, scale, 9.5)}px ${FONT_STACK}`;
         ctx.fillStyle = '#FFFFFF';
         ctx.fillText('生成海报', postRect.x + postW * 0.5, postRect.y + actH * 0.5 + 0.5);
@@ -8163,7 +7933,7 @@ export class CanvasRenderer {
     const saveW = posterW - closeW - gap;
 
     this.drawModalButton(ctx, core, 'poster_close', { x: px, y: btnY, w: closeW, h: btnH }, '关闭', '#FBF7EE', COLORS.inkDark, '#BFA885', scale, () => core.closeQuotePoster());
-    this.drawModalButton(ctx, core, 'poster_save', { x: px + closeW + gap, y: btnY, w: saveW, h: btnH }, '保存语录海报', '#E83E4C', '#FFFFFF', '#9E1F2B', scale, () => core.exportSnapshotCard(posterRect, '字面意思_工位金句.png'));
+    this.drawModalButton(ctx, core, 'poster_save', { x: px + closeW + gap, y: btnY, w: saveW, h: btnH }, '保存语录海报', '#E83E4C', '#FFFFFF', '#9E1F2B', scale, () => core.exportSnapshotCard(posterRect, '就是字面意思_工位金句.png'));
   }
 
   private drawComparisonShareModal(ctx: CanvasRenderingContext2D, core: GameCore): void {
@@ -8194,7 +7964,7 @@ export class CanvasRenderer {
     const saveW = posterW - closeW - gap;
 
     this.drawModalButton(ctx, core, 'comp_close', { x: px, y: btnY, w: closeW, h: btnH }, '关闭', '#FBF7EE', COLORS.inkDark, '#BFA885', scale, () => core.closeComparisonShare());
-    this.drawModalButton(ctx, core, 'comp_save', { x: px + closeW + gap, y: btnY, w: saveW, h: btnH }, '保存原话对照海报', '#E83E4C', '#FFFFFF', '#9E1F2B', scale, () => core.exportSnapshotCard(posterRect, '字面意思_原话对照.png'));
+    this.drawModalButton(ctx, core, 'comp_save', { x: px + closeW + gap, y: btnY, w: saveW, h: btnH }, '保存原话对照海报', '#E83E4C', '#FFFFFF', '#9E1F2B', scale, () => core.exportSnapshotCard(posterRect, '就是字面意思_原话对照.png'));
   }
 
   private drawPosterBackdropLayers(
@@ -8203,13 +7973,8 @@ export class CanvasRenderer {
     scale: number
   ): void {
     const rad = Math.round(12 * scale);
-    // Soft ambient shadow directly behind poster card (kept tight so PNG corner crop stays crisp)
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.52)';
-    ctx.shadowBlur = 20 * scale;
-    ctx.shadowOffsetY = 7 * scale;
-    this.fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, rad, '#2A1E12');
-    ctx.restore();
+    // Crisp hard-edge espresso offset directly beneath poster card (kept tight so PNG corner crop stays clean)
+    this.fillRoundRect(ctx, rect.x, rect.y + 4 * scale, rect.w, rect.h, rad, '#2A1E12');
   }
 
   private drawPosterClippingSurface(
@@ -8251,16 +8016,10 @@ export class CanvasRenderer {
     const headerH = Math.round(40 * scale);
     const headerX = rect.x + padX;
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.14)';
-    ctx.shadowBlur = 4 * scale;
-    ctx.shadowOffsetY = 2 * scale;
-    const hdrGrad = ctx.createLinearGradient(0, headerY, 0, headerY + headerH);
-    hdrGrad.addColorStop(0, '#F1E3C6');
-    hdrGrad.addColorStop(1, '#E2C99E');
-    this.fillRoundRect(ctx, headerX, headerY, innerW, headerH, 8 * scale, hdrGrad);
-    ctx.restore();
-    this.strokeRoundRect(ctx, headerX, headerY, innerW, headerH, 8 * scale, '#8C6D46', 1.4);
+    // Flat matte Manila masthead with crisp bottom edge (zero shadowBlur & zero gradient)
+    this.fillRoundRect(ctx, headerX, headerY + 2 * scale, innerW, headerH, 8 * scale, '#D4BE98');
+    this.fillRoundRect(ctx, headerX, headerY, innerW, headerH, 8 * scale, COLORS.folderTop);
+    this.strokeRoundRect(ctx, headerX, headerY, innerW, headerH, 8 * scale, COLORS.folderBorderSoft, DETAIL_STROKE_W * 1.1);
 
     // Inner top sheen on masthead
     ctx.save();
@@ -8308,24 +8067,20 @@ export class CanvasRenderer {
     ctx.strokeRect(-dSz * 0.5, -dSz * 0.5, dSz, dSz);
     ctx.restore();
 
-    ctx.font = `900 ${this.fs(14.5, scale, 13)}px ${FONT_STACK}`;
+    ctx.font = `900 ${this.fs(13.5, scale, 12)}px ${FONT_STACK}`;
     ctx.fillStyle = '#3B2818';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('《字面意思》· 工位反杀实录', rect.x + rect.w * 0.5, hdrMidY + 0.5);
+    ctx.fillText('《就是字面意思》· 工位反杀实录', rect.x + rect.w * 0.5, hdrMidY + 0.5);
 
     // 1. Boss Original Quote Card (Ruled Evidence Memo with Highlighter Kept Words)
     const origBoxY = headerY + headerH + Math.round(12 * scale);
     const origBoxH = metrics.origBoxH;
     const origBoxX = headerX;
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.10)';
-    ctx.shadowBlur = 6 * scale;
-    ctx.shadowOffsetY = 2.5 * scale;
+    this.fillRoundRect(ctx, origBoxX, origBoxY + 2 * scale, innerW, origBoxH, 9 * scale, '#DFCEB2');
     this.fillRoundRect(ctx, origBoxX, origBoxY, innerW, origBoxH, 9 * scale, '#FAF3E4');
-    ctx.restore();
-    this.strokeRoundRect(ctx, origBoxX, origBoxY, innerW, origBoxH, 9 * scale, '#CFBFA4', 1.4);
+    this.strokeRoundRect(ctx, origBoxX, origBoxY, innerW, origBoxH, 9 * scale, '#CFBFA4', DETAIL_STROKE_W * 1.1);
 
     // Faint notebook ruled lines + vertical margin stripe inside original quote box
     ctx.save();
@@ -8452,18 +8207,11 @@ export class CanvasRenderer {
     ctx.restore();
     this.drawCraftScissorsIcon(ctx, bridgeMidX, bridgeMidY, 12.5 * scale);
 
-    // 2. Counter-Attack Stamp Card ("我甩回去")
+    // 2. Counter-Attack Stamp Card ("我甩回去", matte flat paper + crisp lip, zero shadowBlur & zero gradient)
     const cntBoxH = metrics.cntBoxH;
-    ctx.save();
-    ctx.shadowColor = 'rgba(185, 28, 28, 0.14)';
-    ctx.shadowBlur = 8 * scale;
-    ctx.shadowOffsetY = 3 * scale;
-    const cntGrad = ctx.createLinearGradient(0, cntBoxY, 0, cntBoxY + cntBoxH);
-    cntGrad.addColorStop(0, '#FFF8F7');
-    cntGrad.addColorStop(1, '#FDEBEB');
-    this.fillRoundRect(ctx, origBoxX, cntBoxY, innerW, cntBoxH, 10 * scale, cntGrad);
-    ctx.restore();
-    this.strokeRoundRect(ctx, origBoxX, cntBoxY, innerW, cntBoxH, 10 * scale, '#D92D3A', 2.2);
+    this.fillRoundRect(ctx, origBoxX, cntBoxY + 2.5 * scale, innerW, cntBoxH, 10 * scale, '#E3B4B8');
+    this.fillRoundRect(ctx, origBoxX, cntBoxY, innerW, cntBoxH, 10 * scale, '#FDF1F1');
+    this.strokeRoundRect(ctx, origBoxX, cntBoxY, innerW, cntBoxH, 10 * scale, '#D92D3A', CARD_STROKE_W * 1.15);
 
     // Inner dashed crimson evidence card frame
     ctx.save();
@@ -8704,7 +8452,7 @@ export class CanvasRenderer {
     if (core.toastTimer <= 0 || !core.toastText) return;
     // Suppress top toast during PAUSED so notifications never clash with or clip the pause modal.
     if (core.state === 'PAUSED') return;
-    // In Lobby (without open modals), difficulty/mode hints render as a compact journal sticky-note inside the topic/difficulty card so 《字面意思》 & subtitle remain 100% unobstructed.
+    // In Lobby (without open modals), difficulty/mode hints render as a compact journal sticky-note inside the topic/difficulty card so 《就是字面意思》 & subtitle remain 100% unobstructed.
     if (
       core.state === 'LOBBY' &&
       !core.showQuoteWallModal &&
@@ -8727,12 +8475,8 @@ export class CanvasRenderer {
     const px = Math.round(stage.x + (stage.w - pillW) * 0.5);
     const py = Math.round(stage.y + core.layout.safeTop + 44 * scale);
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(74, 53, 32, 0.16)';
-    ctx.shadowBlur = 8 * scale;
-    ctx.shadowOffsetY = 3 * scale;
+    this.fillRoundRect(ctx, px, py + 2.5 * scale, pillW, pillH, 9 * scale, '#CFC0A6');
     this.fillRoundRect(ctx, px, py, pillW, pillH, 9 * scale, '#FAF6EC');
-    ctx.restore();
     this.strokeRoundRect(ctx, px, py, pillW, pillH, 9 * scale, core.toastColor || '#8C6D46', 1.6);
 
     if (core.toastIcon) {

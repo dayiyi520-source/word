@@ -101,7 +101,7 @@ export class WeChatPlatformAdapter implements IPlatformAdapter {
     }
     this.audioBasePath = options.audioBasePath ?? 'assets/audio';
     this.useSynthAudio = options.useSynthAudio ?? true;
-    this.shareTitle = options.shareTitle ?? '《字面意思》把老板的话原封不动甩回去！';
+    this.shareTitle = options.shareTitle ?? '《就是字面意思》把老板的话原封不动甩回去！';
     this.shareImageUrl = options.shareImageUrl;
     this.rewardedAdUnitId = options.rewardedAdUnitId;
     this.allowSimulatedAdFallback =

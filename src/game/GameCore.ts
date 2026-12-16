@@ -802,11 +802,11 @@ export class GameCore {
     if (bestQ) {
       const bossTag = bestQ.bossName ?? this.settlement.bossName ?? '老板';
       this.bridge.setupShareConfig?.(
-        `《字面意思》原话vs反杀对照：${bossTag}说「${bestQ.sourceSentence}」，我直接甩回『${bestQ.text}』！`
+        `《就是字面意思》原话vs反杀对照：${bossTag}说「${bestQ.sourceSentence}」，我直接甩回『${bestQ.text}』！`
       );
     } else {
       this.bridge.setupShareConfig?.(
-        `《字面意思》${this.settlement.topicTitle}战报：${this.settlement.score}分[${this.settlement.damageGrade}]，来挑战！`
+        `《就是字面意思》${this.settlement.topicTitle}战报：${this.settlement.score}分[${this.settlement.damageGrade}]，来挑战！`
       );
     }
   }
@@ -919,7 +919,7 @@ export class GameCore {
   public parseBattleReportCode(raw: string): RivalReportRecord | null {
     const trimmed = raw.trim();
     const match = trimmed.match(
-      /【字面意思\|([^】]+)】\s*([^\s(]+)\(([^)]+)\)\s*(\d+)分\[(SSS|S|A|B|C)\]·破(\d+)盾(?:·连胜(\d+)天)?(?:·最佳金句「([^」]+)」)?(?:\s*·\s*段位\[([^\]]+)\])?/
+      /【(?:就是)?字面意思\|([^】]+)】\s*([^\s(]+)\(([^)]+)\)\s*(\d+)分\[(SSS|S|A|B|C)\]·破(\d+)盾(?:·连胜(\d+)天)?(?:·最佳金句「([^」]+)」)?(?:\s*·\s*段位\[([^\]]+)\])?/
     );
     if (!match) return null;
     const [, modeLabel, topicTitle, difficultyLabel, scoreStr, grade, shieldsStr, streakStr, bestQuote, careerRankTitle] =
@@ -968,7 +968,7 @@ export class GameCore {
       const parsed = this.parseBattleReportCode(raw);
       if (!parsed) {
         this.bridge.playSound('tap');
-        this.showToast('剪贴板内容不是《字面意思》战绩口令，请检查格式', '#F43F5E', 2.4);
+        this.showToast('剪贴板内容不是《就是字面意思》战绩口令，请检查格式', '#F43F5E', 2.4);
         return;
       }
       const prev = this.meta.rivalReports ?? [];
@@ -2187,7 +2187,7 @@ export class GameCore {
     const quoteFrag = this.settlement.bestQuote ? `·最佳金句「${this.settlement.bestQuote.text}」` : '';
     const streakFrag = activeStreak > 0 ? `·连胜${activeStreak}天` : '';
     const personaFrag = this.settlement.spearheadPersona ? `·人设[${this.settlement.spearheadPersona.title}]` : '';
-    const battleReportCode = `【字面意思|${modeCode}】${this.settlement.topicTitle}(${this.settlement.difficultyLabel}) ${this.score}分[${this.settlement.damageGrade}]·破${this.settlement.shieldsBroken}盾${streakFrag}${personaFrag}${quoteFrag} · 段位[${careerRankTitle}]`;
+    const battleReportCode = `【就是字面意思|${modeCode}】${this.settlement.topicTitle}(${this.settlement.difficultyLabel}) ${this.score}分[${this.settlement.damageGrade}]·破${this.settlement.shieldsBroken}盾${streakFrag}${personaFrag}${quoteFrag} · 段位[${careerRankTitle}]`;
 
     this.settlement = {
       ...this.settlement,
@@ -2434,8 +2434,8 @@ export class GameCore {
     const hasS = this.hasSGradeShot();
     const comboMet = this.maxCombo >= targetCombo;
     const shieldsMet = this.shieldsBroken >= targetBosses;
-    const sTag = hasS ? '拿S✓' : '冲S';
-    const comboTag = comboMet ? `${targetCombo}连✓` : `${this.maxCombo}/${targetCombo}连`;
+    const sTag = hasS ? '已拿S' : '冲S';
+    const comboTag = comboMet ? `达${targetCombo}连` : `${this.maxCombo}/${targetCombo}连`;
     return {
       litStars: [shieldsMet, hasS, comboMet],
       summaryText: `破${this.shieldsBroken}/${targetBosses}盾 · ${sTag} · ${comboTag}`,
@@ -5945,7 +5945,7 @@ export class GameCore {
       : undefined;
     const personaFrag = spearheadPersona ? `·人设[${spearheadPersona.title}]` : '';
     const topicLabel = activeTopic ? activeTopic.title : (this.isTutorialMatch ? '新手教学' : '专项练习');
-    const battleReportCode = `【字面意思|${modeCode}】${topicLabel}(${difficultyLabel}) ${this.score}分[${damageGrade}]·破${this.shieldsBroken}盾${streakFrag}${personaFrag}${quoteFrag} · 段位[${careerRankTitle}]`;
+    const battleReportCode = `【就是字面意思|${modeCode}】${topicLabel}(${difficultyLabel}) ${this.score}分[${damageGrade}]·破${this.shieldsBroken}盾${streakFrag}${personaFrag}${quoteFrag} · 段位[${careerRankTitle}]`;
 
     const runPerkSummaries = this.activeRunPerks.map((p) => ({
       id: p.id,
@@ -6034,9 +6034,9 @@ export class GameCore {
     const dynamicShareTitle = bestQuote
       ? `今天我用『${bestQuote.text}』把${bestQuote.bossName ?? '老板'}噎住了！(${bestQuote.damage}伤${bestQuote.grade}级)`
       : victory
-      ? `我在《字面意思》「${topicLabel}」拆碎了老板全部话术，准时下班！`
+      ? `我在《就是字面意思》「${topicLabel}」拆碎了老板全部话术，准时下班！`
       : outcome === 'overtime_fail'
-      ? `差点准时下班！《字面意思》「${topicLabel}」还差一步反杀老板！`
+      ? `差点准时下班！《就是字面意思》「${topicLabel}」还差一步反杀老板！`
       : `老板的话术太能PUA了，快来帮我断章反杀！`;
     this.bridge.setupShareConfig?.(dynamicShareTitle);
 

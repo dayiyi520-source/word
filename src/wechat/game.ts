@@ -23,7 +23,7 @@ const WECHAT_RELEASE_CONFIG: {
 } = {
   useSynthAudio: true,
   audioBasePath: 'assets/audio',
-  shareTitle: '《字面意思》把老板的话原封不动甩回去！',
+  shareTitle: '《就是字面意思》把老板的话原封不动甩回去！',
   shareImageUrl: undefined,
   rewardedAdUnitId: undefined,
   allowSimulatedAdFallback: undefined,

@@ -45,7 +45,7 @@ export class PlatformAdapter implements IPlatformAdapter {
 
   private activePointerId: number | null = null;
   private activePointerDownAt = 0;
-  private shareTitle = '《字面意思》把老板的话原封不动甩回去！';
+  private shareTitle = '《就是字面意思》把老板的话原封不动甩回去！';
   private cleanupFns: (() => void)[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
