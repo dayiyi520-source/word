@@ -95,6 +95,7 @@ export interface AmmoTile {
   isSystemFallback?: boolean;
   popAnim: number;
   isFakeGold?: boolean;
+  speakerSide?: SpeakerSide;
 }
 
 export type Block = AmmoTile;
@@ -330,11 +331,16 @@ export type VectorIconKind =
 
 export type WordPosTag = 'SUB' | 'VERB' | 'PUNCT';
 
+export type SpeakerSide = 'self' | 'boss' | 'neutral';
+
 export type DynamicComboKind =
   | 'formal_pierce'
   | 'inverted_retort'
   | 'madness_repeat'
   | 'slacker_chill'
+  | 'flexible_retort'
+  | 'mirror_reversal'
+  | 'self_abasement'
   | 'normal_counter';
 
 export interface DynamicComboMatch {
@@ -398,6 +404,7 @@ export interface BannerToken {
   cutAnim?: number;
   popImpulse?: number;
   sourceSentence?: string;
+  speakerSide?: SpeakerSide;
 }
 
 export interface SentenceBanner {
@@ -449,6 +456,7 @@ export interface SlotTile {
   popAnim: number;
   slideOffsetX?: number;
   sourceSentence?: string;
+  speakerSide?: SpeakerSide;
 }
 
 export interface SplitScrap {
@@ -626,6 +634,7 @@ export interface LayoutMetrics {
   timerStripRect: Rect;
   arenaRect: Rect;
   bottomZoneRect: Rect;
+  speakerTileRects: Rect[];
   sentenceFrameRect: Rect;
   sentenceSlotRects: Rect[];
   fireBtnRect: Rect;

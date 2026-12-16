@@ -12,6 +12,7 @@ import {
   TUTORIAL_WAVE2_SENTENCE,
   WEAKNESS_BLUFF_QUOTES,
   WEAKNESS_TELL_QUOTES,
+  SPEAKER_SIDE_TILES,
   WORKPLACE_LONG_SENTENCES,
   checkShieldWeakness,
   classifyCharPos,
@@ -1471,9 +1472,25 @@ export class GameCore {
       h: playerHudH,
     };
 
+    const speakerTrayY = playerHudY + playerHudH + Math.round(5 * scale);
+    const speakerTrayH = Math.round(24 * scale);
+    const speakerTilesCount = SPEAKER_SIDE_TILES.length;
+    const speakerGap = Math.round(6 * scale);
+    const speakerTileW = Math.floor((usableW - speakerGap * (speakerTilesCount - 1)) / speakerTilesCount);
+    const speakerTileRects: Rect[] = [];
+    for (let i = 0; i < speakerTilesCount; i++) {
+      speakerTileRects.push({
+        x: stageX + pad + i * (speakerTileW + speakerGap),
+        y: speakerTrayY,
+        w: speakerTileW,
+        h: speakerTrayH,
+      });
+    }
+
+    const sentenceFrameY = speakerTrayY + speakerTrayH + Math.round(5 * scale);
     const sentenceFrameRect: Rect = {
       x: stageX + botPadX,
-      y: playerHudY + playerHudH + trayLabelH + trayTopGap,
+      y: sentenceFrameY,
       w: stageW - botPadX * 2,
       h: trayH,
     };
@@ -1522,6 +1539,7 @@ export class GameCore {
       timerStripRect,
       arenaRect,
       bottomZoneRect,
+      speakerTileRects,
       sentenceFrameRect,
       sentenceSlotRects,
       fireBtnRect,
@@ -4198,6 +4216,23 @@ export class GameCore {
     this.flyingTiles = [];
   }
 
+  public tapSpeakerSideTile(tileInfo: typeof SPEAKER_SIDE_TILES[number]): void {
+    if (this.state !== 'PLAYING' && this.state !== 'SHIELD_BREAK') return;
+    const slotTile: SlotTile = {
+      id: this.nextEntityId++,
+      text: tileInfo.text,
+      posTag: tileInfo.posTag,
+      isPunct: Boolean(tileInfo.isPunct),
+      isKeyword: false,
+      popAnim: 1.0,
+      slideOffsetX: 0,
+      speakerSide: tileInfo.speakerSide,
+    };
+    this.commitTileToSlot(slotTile, -1);
+    this.bridge.playSound('slot');
+    this.bridge.vibrate('light');
+  }
+
   public fireSentence(): void {
     if (this.state !== 'PLAYING') return;
     this.flushFlyingTilesImmediate();
@@ -5569,6 +5604,17 @@ export class GameCore {
       this.buttonRipple = { x, y, timer: 0, duration: 0.25 };
       hitBtn.action();
       return;
+    }
+
+    // 0. Tap on permanent retort speaker side tile tray (我、老板、？、！)
+    for (let d = 0; d < this.layout.speakerTileRects.length; d++) {
+      if (pointInRect(x, y, this.layout.speakerTileRects[d], 6)) {
+        const tileInfo = SPEAKER_SIDE_TILES[d];
+        if (tileInfo) {
+          this.tapSpeakerSideTile(tileInfo);
+        }
+        return;
+      }
     }
 
     // 1. Tap on bottom 「反击句槽」 slot -> remove/return token (or prompt IAA unlock / shake if locked)

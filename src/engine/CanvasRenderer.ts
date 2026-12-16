@@ -1,5 +1,6 @@
 import { GameCore } from '../game/GameCore';
 import {
+  SPEAKER_SIDE_TILES,
   checkShieldWeakness,
   getCompoundResonanceNextHint,
   getShieldWeaknessCondition,
@@ -4132,6 +4133,38 @@ export class CanvasRenderer {
       ctx.textAlign = 'right';
       ctx.fillStyle = weakHint.hit ? '#059669' : '#B45309';
       ctx.fillText(this.truncateText(ctx, weakHint.hint, pillRect.w * 0.3), pillRect.x + pillRect.w - 8 * scale, midY);
+    }
+
+    // 2.5 Permanent Retort Spearhead Ammo Tray (我、老板、？、！)
+    const speakerRects = core.layout.speakerTileRects;
+    if (speakerRects && speakerRects.length > 0) {
+      for (let i = 0; i < speakerRects.length && i < SPEAKER_SIDE_TILES.length; i++) {
+        const sr = speakerRects[i];
+        const tileInfo = SPEAKER_SIDE_TILES[i];
+        this.fillRoundRect(ctx, sr.x, sr.y + 1, sr.w, sr.h, 5 * scale, 'rgba(124, 92, 56, 0.16)');
+        this.fillRoundRect(ctx, sr.x, sr.y, sr.w, sr.h, 5 * scale, '#FFFDF9');
+        this.strokeRoundRect(
+          ctx,
+          sr.x,
+          sr.y,
+          sr.w,
+          sr.h,
+          5 * scale,
+          tileInfo.speakerSide === 'self' ? '#0EA5E9' : tileInfo.speakerSide === 'boss' ? '#F43F5E' : '#C7B498',
+          1.4
+        );
+
+        ctx.font = `800 ${this.fs(11, scale, 10)}px ${FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = tileInfo.speakerSide === 'self' ? '#0369A1' : tileInfo.speakerSide === 'boss' ? '#BE123C' : COLORS.inkDark;
+        ctx.fillText(tileInfo.text, sr.x + sr.w * 0.5, sr.y + sr.h * 0.5);
+
+        ctx.font = `700 ${this.fs(7.5, scale, 7)}px ${FONT_STACK}`;
+        ctx.fillStyle = tileInfo.speakerSide === 'self' ? '#0284C7' : tileInfo.speakerSide === 'boss' ? '#E11D48' : '#78716C';
+        ctx.textAlign = 'right';
+        ctx.fillText(tileInfo.speakerSide === 'self' ? '自我' : tileInfo.speakerSide === 'boss' ? '矛头' : '标点', sr.x + sr.w - 3 * scale, sr.y + sr.h * 0.5);
+      }
     }
 
     // 3. Recessed Kraft Counter-Sentence Tray Frame + Slots

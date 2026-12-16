@@ -9,6 +9,7 @@ import {
   SemanticTone,
   ShieldWeaknessKind,
   SlotTile,
+  SpeakerSide,
   SyntaxRuleMode,
   TileRole,
   WordPosTag,
@@ -1110,6 +1111,75 @@ export function getCompoundResonanceNextHint(
   return null;
 }
 
+export const SPEAKER_SIDE_TILES: Array<{
+  text: string;
+  posTag: WordPosTag;
+  speakerSide: SpeakerSide;
+  isPunct?: boolean;
+}> = [
+  { text: '我', posTag: 'SUB', speakerSide: 'self' },
+  { text: '老板', posTag: 'SUB', speakerSide: 'boss' },
+  { text: '？', posTag: 'PUNCT', speakerSide: 'neutral', isPunct: true },
+  { text: '！', posTag: 'PUNCT', speakerSide: 'neutral', isPunct: true },
+];
+
+export function classifySpeakerSide(ch: string, isBossSentenceSource = false): SpeakerSide {
+  if (ch === '我' || ch === '咱' || ch === '咱们') return 'self';
+  if (ch === '老板' || ch === '你' || ch === '他' || ch === '主管' || ch === '领导') return isBossSentenceSource ? 'self' : 'boss';
+  return 'neutral';
+}
+
+function evaluateSpeakerSideCombo(
+  filled: SlotTile[],
+  mode: SyntaxRuleMode
+): DynamicComboMatch | null {
+  if (mode === 'easy_formal') return null;
+
+  const sideTokens = filled.filter((t) => t.speakerSide === 'self' || t.speakerSide === 'boss');
+  if (sideTokens.length === 0 || sideTokens.length > 1) return null;
+
+  const side = sideTokens[0].speakerSide;
+  const hasAction = filled.some((t) => t.posTag === 'VERB' && t.speakerSide !== 'boss');
+  const hasTone = filled.some((t) => t.posTag === 'PUNCT');
+  if (!hasAction || !hasTone) return null;
+
+  if (side === 'boss') {
+    return {
+      kind: 'mirror_reversal',
+      title: '镜像反杀',
+      effectLabel: '矛头=老板 + 动 + 标 · 高伤破盾反转',
+      color: '#E83E4C',
+      accentColor: '#FEE2E2',
+      icon: 'bolt',
+      bonusDamage: 32,
+      damageMult: 1.45,
+      shieldBonusDamage: 36,
+      repeatCount: 0,
+      interruptBanner: true,
+      slowArenaSec: 2.5,
+      healEndurance: 0,
+      shakePower: 12,
+    };
+  } else {
+    return {
+      kind: 'self_abasement',
+      title: '认命摆烂',
+      effectLabel: '矛头=我 + 动 + 标 · 回血减压 + 降速',
+      color: '#16A34A',
+      accentColor: '#DCFCE7',
+      icon: 'coffee',
+      bonusDamage: 14,
+      damageMult: 1.15,
+      shieldBonusDamage: 16,
+      repeatCount: 0,
+      interruptBanner: false,
+      slowArenaSec: 3.0,
+      healEndurance: 8,
+      shakePower: 7,
+    };
+  }
+}
+
 export function evaluateSentenceCombo(
   slots: (SlotTile | null)[],
   ruleMode: SyntaxRuleMode | boolean = 'hard_all'
@@ -1119,6 +1189,9 @@ export function evaluateSentenceCombo(
 
   const filled = slots.filter((t): t is SlotTile => t !== null);
   if (filled.length === 0) return null;
+
+  const sideCombo = evaluateSpeakerSideCombo(filled, mode);
+  if (sideCombo) return sideCombo;
 
   const allowThree = mode === 'normal_three' || mode === 'hard_all';
   const allowSlacker = mode === 'hard_all';
@@ -1260,6 +1333,26 @@ export function evaluateSentenceCombo(
     }
   }
 
+  // 5. Flexible Retort Fallback: If player assembled 2+ words (e.g. custom phrasing like "先发红包" or "不加班"), grant a valid counter instead of scraping!
+  if (filled.length >= 2) {
+    return {
+      kind: 'flexible_retort',
+      title: '自由回击',
+      effectLabel: '顺势反击 · 有效伤害加成',
+      color: '#059669',
+      accentColor: '#ECFDF5',
+      icon: 'bolt',
+      bonusDamage: 16 + filled.length * 4,
+      damageMult: 1.15,
+      shieldBonusDamage: 16,
+      repeatCount: 0,
+      interruptBanner: false,
+      slowArenaSec: 0,
+      healEndurance: 4,
+      shakePower: 7,
+    };
+  }
+
   return {
     kind: 'normal_counter',
     title: '未成句·刮痧',
@@ -1320,12 +1413,15 @@ export function getWeaknessApproachShort(weakness: ShieldWeaknessKind): string {
 export function mapComboToWeaknessKind(kind: DynamicComboKind): ShieldWeaknessKind | null {
   switch (kind) {
     case 'formal_pierce':
+    case 'flexible_retort':
+    case 'mirror_reversal':
       return 'blame';
     case 'inverted_retort':
       return 'retort';
     case 'madness_repeat':
       return 'madness';
     case 'slacker_chill':
+    case 'self_abasement':
       return 'slacker';
     default:
       return null;
