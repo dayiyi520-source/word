@@ -297,6 +297,7 @@ export class GameCore {
   public reviveUsed = false;
   public bossGrudge = 0;
   public grudgeCount = 0;
+  public formedWeaknessHitCount = 0;
   private easyAccelAnnounced = false;
   private normalAccelAnnounced = false;
   public trackScrollOffset = 0;
@@ -366,6 +367,7 @@ export class GameCore {
   public lockedSlotIndex = -1;
   public lockedSlotShakeTimer = 0;
   public bossWeaknessRevealed = true;
+  public weaknessRevealTimer = 0;
   public probedMissWeaknesses: ShieldWeaknessKind[] = [];
   public syntaxRuleMode: SyntaxRuleMode = 'normal_three';
   public activeResonanceLabels: string[] = [];
@@ -1250,11 +1252,11 @@ export class GameCore {
       : 0;
     const topic = this.workplaceTopics[this.currentTopicIndex];
     if (nextDiff === 'easy') {
-      this.showToast(`今日话题（轻松）：60s·3槽矛头教学·三星(零话柄+破2盾)`, '#38BDF8', 2.2, 'sparkle');
+      this.showToast(`今日话题（轻松）：60s·3槽教学·三星(破2盾+零话柄+弱点命中)`, '#38BDF8', 2.2, 'sparkle');
     } else if (nextDiff === 'normal') {
-      this.showToast(`今日话题（标准）：5槽进阶矛头 + 4波连战 · ${topic.title}`, '#F59E0B', 2.2, 'sparkle');
+      this.showToast(`今日话题（标准）：120s·4盾连战·第2波起隐藏弱点 · ${topic.title}`, '#F59E0B', 2.2, 'sparkle');
     } else {
-      this.showToast(`今日话题（困难）：矛头双系 + 5波高压 · ${topic.title}`, '#F43F5E', 2.2, 'flame');
+      this.showToast(`今日话题（困难）：150s·5盾高压·全波隐藏弱点 · ${topic.title}`, '#F43F5E', 2.2, 'flame');
     }
   }
 
@@ -1304,7 +1306,8 @@ export class GameCore {
     }
     if (this.difficulty === 'hell') {
       return {
-        durationSec: 180,
+        // [PLACEHOLDER] H1: 困难档总时长 180s -> 150s，缩短拖沓提高信息压力
+        durationSec: 150,
         bossCount: 5,
         shieldMult: 1.0,
         startSpeed: 30,
@@ -1335,14 +1338,16 @@ export class GameCore {
       startInterval: 5.5,
       endInterval: 2.5,
       startDmg: 17,
-      endDmg: 32,
+      // [PLACEHOLDER] N4: 标准档末段底伤 32 -> 38
+      endDmg: 38,
       lengthTier: 'medium',
       syntaxRuleMode: 'normal_three',
       slotCount: 5,
       allowMentionAll: true,
       allowRecall: false,
       allowGarbled: false,
-      weaknessAlwaysVisible: true,
+      // [PLACEHOLDER] N2: 标准档首波常显，第2波起隐藏并在命中后限时重显3秒
+      weaknessAlwaysVisible: false,
       resetComboOnBottomHit: true,
       scoreMult: 1.0,
     };
@@ -1815,9 +1820,10 @@ export class GameCore {
 
     this.activeSlotCount = runTutorial ? 3 : diffCfg.slotCount;
     this.syntaxRuleMode = runTutorial ? 'easy_formal' : diffCfg.syntaxRuleMode;
-    // Phased disclosure: Wave 1 ALWAYS starts with full slots & visible weakness (even in Hard)
+    // [PLACEHOLDER] H3: 困难档第1~5波全隐藏弱点（除非新手教学）；轻松与标准首波保持明牌
     this.lockedSlotIndex = -1;
-    this.bossWeaknessRevealed = true;
+    this.bossWeaknessRevealed = runTutorial || this.difficulty !== 'hell';
+    this.weaknessRevealTimer = 0;
     this.activeResonanceLabels = [];
     this.layout = this.computeLayout(this.layout.canvasW, this.layout.canvasH);
 
@@ -1839,7 +1845,8 @@ export class GameCore {
     ];
     const baseShieldSteps =
       this.difficulty === 'hell'
-        ? [145, 195, 245, 300, 360]
+        ? // [PLACEHOLDER] H2: 困难档5波护盾上调约10%
+          [160, 220, 280, 340, 400]
         : this.difficulty === 'easy'
         ? [95, 130, 165, 200, 235]
         : [135, 185, 235, 285, 330];
@@ -1919,6 +1926,7 @@ export class GameCore {
     this.reviveUsed = false;
     this.bossGrudge = 0;
     this.grudgeCount = 0;
+    this.formedWeaknessHitCount = 0;
     this.easyAccelAnnounced = false;
     this.normalAccelAnnounced = false;
     this.trackScrollOffset = 0;
@@ -2137,6 +2145,7 @@ export class GameCore {
       this.hardSlotLockImmune = true;
       this.lockedSlotIndex = -1;
       this.bossWeaknessRevealed = true;
+      this.weaknessRevealTimer = 0;
       this.probedMissWeaknesses = [];
       const curWave = this.matchBossQueue[this.bossWaveIndex % this.matchBossQueue.length] ?? BOSS_WAVES[0];
       this.bossQuotePool = this.buildBossQuotePool(curWave, true);
@@ -2275,7 +2284,8 @@ export class GameCore {
 
     const flusteredMult = this.bossFlusteredTimer > 0 ? 0.6 : 1.0;
     const pressingMult = this.endurance / this.maxEndurance < 0.4 ? (isNormal ? 1.1 : 1.2) : 1.0;
-    const grudgeSpeedMult = this.bossGrudge > 0 ? 1.15 : 1.0;
+    // [PLACEHOLDER] N1: 标准档话柄提速 1.1×（困难档保持 1.15×）
+    const grudgeSpeedMult = this.bossGrudge > 0 ? (isNormal ? 1.1 : 1.15) : 1.0;
 
     let rawSpeed: number;
     let rawInterval: number;
@@ -2295,9 +2305,9 @@ export class GameCore {
       rawInterval = cfg.startInterval + (cfg.endInterval - cfg.startInterval) * easyRamp;
       rawDmg = cfg.startDmg + (cfg.endDmg - cfg.startDmg) * easyRamp;
     } else if (isNormal) {
-      // 标准档：前 30 秒减压暖机坡（速 21->28，间隔 5.5->4.6，伤 17->22），30 秒后平滑进中后段加速坡
-      const warmupSec = 30;
-      const midSpeed = 28;
+      // [PLACEHOLDER] N3+N4: 标准档前15秒暖机坡（速 21->30，间隔 5.5->4.6，伤 17->22），15秒后平滑进中后段加速坡（末段底伤 38）
+      const warmupSec = 15;
+      const midSpeed = 30;
       const midInterval = 4.6;
       const midDmg = 22;
       if (this.elapsedSec <= warmupSec) {
@@ -2419,14 +2429,16 @@ export class GameCore {
     const targetBosses = this.targetBossCount;
     if (this.difficulty === 'easy') {
       const zeroGrudge = this.grudgeCount === 0;
+      const hasWeaknessHit = this.formedWeaknessHitCount >= 1;
       const lit1 = this.shieldsBroken >= 1;
-      const lit2 = this.shieldsBroken >= targetBosses;
+      const lit2 = this.shieldsBroken >= targetBosses && hasWeaknessHit;
       const lit3 = zeroGrudge;
       const grudgeTag = zeroGrudge ? '零话柄' : `话柄${this.grudgeCount}`;
+      const wkTag = hasWeaknessHit ? '弱点已中' : '差1弱点';
       return {
         litStars: [lit1, lit2, lit3],
-        summaryText: `破${this.shieldsBroken}/${targetBosses}盾 · ${grudgeTag}`,
-        highlightGold: zeroGrudge,
+        summaryText: `破${this.shieldsBroken}/${targetBosses}盾 · ${grudgeTag} · ${wkTag}`,
+        highlightGold: zeroGrudge && hasWeaknessHit,
       };
     }
 
@@ -3006,10 +3018,10 @@ export class GameCore {
         if (this.tutorialStep === 0) {
           const modeTip =
             this.difficulty === 'easy'
-              ? '轻松档：前20s稳起、后40s提速至1.3× · 三星条件：零话柄 + 破完2盾'
+              ? '轻松档：前20s稳起、后40s提速至1.3× · 三星：破2盾+零话柄+弱点命中'
               : this.difficulty === 'hell'
-              ? '困难档：第1波全格高速热身 · 后续逐波解锁暗语/外格锁/乱码！'
-              : '标准档：第1波正装稳节奏 · 30s加速坡后解锁倒装与@所有人！';
+              ? '困难档：全5波隐藏弱点（命中限时显形2s），第3波起外格锁/乱码上阵！'
+              : '标准档：首波明牌 · 第2波起隐藏弱点，15s后进加速坡，未成句回血提速！';
           this.showToast(modeTip, '#1E293B', 3.2);
         }
       }
@@ -3161,6 +3173,24 @@ export class GameCore {
     }
     if (this.bossStutterTimer > 0) {
       this.bossStutterTimer = Math.max(0, this.bossStutterTimer - dt);
+    }
+    if (this.weaknessRevealTimer > 0) {
+      this.weaknessRevealTimer = Math.max(0, this.weaknessRevealTimer - dt);
+      const shouldRehideWeakness =
+        this.difficulty === 'hell' ||
+        (this.difficulty === 'normal' && this.bossWaveIndex >= 1);
+      if (
+        this.weaknessRevealTimer <= 0 &&
+        !this.hardAssistUsed &&
+        this.bossShield > 0 &&
+        shouldRehideWeakness
+      ) {
+        this.bossWeaknessRevealed = false;
+        const curWave =
+          this.matchBossQueue[this.bossWaveIndex % Math.max(1, this.matchBossQueue.length)] ??
+          BOSS_WAVES[0];
+        this.bossQuotePool = this.buildBossQuotePool(curWave, false);
+      }
     }
 
     // Match clock & 4-tier pacing (paused during Easy tutorial, 0.25x during Overdrive)
@@ -3676,6 +3706,7 @@ export class GameCore {
     this.bossGrudge = 0;
     this.consecutiveWeaknessHits = 0;
     this.bossFlusteredTimer = 0;
+    this.weaknessRevealTimer = 0;
 
     if (isTutorialWave2) {
       this.banners = [];
@@ -3717,11 +3748,11 @@ export class GameCore {
       b.vy = Math.min(b.vy, 12 * scale);
     }
     if (this.difficulty === 'hell') {
-      // Streamlined phased Hard escalation (one new tactical twist per wave, never lock core slot 0..2!)
+      // [PLACEHOLDER] H3: 困难档全5波默认隐藏弱点（广告解锁后永久显形），外格封锁仍按第3/5波推进
       const waveIdx = this.bossWaveIndex;
-      const shouldHideWeakness = waveIdx === 1 || waveIdx >= 3;
       const shouldLockOuterSlot = !this.hardSlotLockImmune && (waveIdx === 2 || waveIdx >= 4);
-      this.bossWeaknessRevealed = !shouldHideWeakness;
+      this.bossWeaknessRevealed = this.hardAssistUsed;
+      this.weaknessRevealTimer = 0;
       if (!shouldLockOuterSlot) {
         this.lockedSlotIndex = -1;
       } else {
@@ -3739,6 +3770,10 @@ export class GameCore {
         }
       }
       this.refreshActiveCombo();
+    } else if (this.difficulty === 'normal') {
+      // [PLACEHOLDER] N2: 标准档首波常显，第2波起隐藏弱点（命中后重显3秒）
+      this.bossWeaknessRevealed = false;
+      this.weaknessRevealTimer = 0;
     }
     this.bossQuotePool = this.buildBossQuotePool(wave, this.bossWeaknessRevealed);
     this.bossQuote = this.bossQuotePool[0];
@@ -3747,13 +3782,17 @@ export class GameCore {
     let waveSub = wave.statusHint;
     if (this.difficulty === 'hell') {
       if (this.bossWaveIndex === 1) {
-        waveSub = '新规则 · 暗语试探（看口癖找弱点 · 全5格开放）';
+        waveSub = this.hardAssistUsed
+          ? '已识破弱点 · 全5格开放'
+          : '暗语试探 · 观察口癖试弱点（命中显形 2 秒）';
       } else if (this.bossWaveIndex === 2) {
         waveSub = this.lockedSlotIndex >= 0
-          ? `新规则 · 第${this.lockedSlotIndex + 1}格封锁（弱点已明牌）`
-          : '全格已解锁 · 弱点已明牌！';
+          ? `第${this.lockedSlotIndex + 1}格封锁 + 暗语试探（命中显形 2 秒）`
+          : '全格已解锁 · 暗语试探（命中显形 2 秒）';
       } else if (this.bossWaveIndex === 3) {
-        waveSub = '新规则 · 单字乱码登场 + 暗语试探（5格全开）';
+        waveSub = this.hardAssistUsed
+          ? '单字乱码登场 · 弱点已识破'
+          : '单字乱码登场 + 暗语试探（命中显形 2 秒）';
       } else {
         waveSub = this.lockedSlotIndex >= 0
           ? `终局全开 · 第${this.lockedSlotIndex + 1}格封锁 + 暗语试探`
@@ -3761,9 +3800,11 @@ export class GameCore {
       }
     } else if (this.difficulty === 'normal') {
       if (this.bossWaveIndex === 1) {
-        waveSub = '新决策 · 把动词放前面「动+主+？」倒装反问破盾！';
+        waveSub = '新规则 · 隐藏弱点（试「动+主+？」倒装，打中重显3秒）';
       } else if (this.bossWaveIndex === 2) {
-        waveSub = '新决策 · 叠词或双标点狂轰「怕发疯」弱点！';
+        waveSub = '弱点已隐藏 · 用叠词或双标点试探（打中重显3秒）';
+      } else {
+        waveSub = '弱点已隐藏 · 命中弱点即可识破 3 秒';
       }
     }
     this.spawnCallout(
@@ -4989,18 +5030,46 @@ export class GameCore {
           'warning'
         );
       } else if (this.difficulty === 'normal') {
+        // [PLACEHOLDER] N1+N6: 标准档未成句代价（伤害0 + 清连击 + 护盾回血2% + 下句提速1.1× + 轻振动）
         rawDmg = 0;
         this.comboCount = 0;
+        this.bossGrudge = 1;
+        const healShield = Math.max(1, Math.round(this.bossMaxShield * 0.02));
+        this.bossShield = Math.min(this.bossMaxShield, this.bossShield + healShield);
+        this.bossQuote = `“${sentenceStr}？逻辑没闭环，回去重改！”`;
         this.bridge.playSound('slot_locked');
-        this.showToast('未成句反击无效，连击已清空！', '#F59E0B', 2.0);
+        this.bridge.vibrate('light');
+        this.showToast(`未成句无效！护盾回血 +${healShield} 且下落提速 10%！`, '#F59E0B', 2.4);
+        this.spawnCallout(
+          this.layout.bossRect.x + this.layout.bossRect.w * 0.5,
+          this.layout.bossRect.y + this.layout.bossRect.h * 0.5,
+          `未成句反噬！护盾 +${healShield}`,
+          '打出成句反击可洗掉提速',
+          '#F59E0B',
+          true,
+          'warning'
+        );
       } else {
+        // E1: 轻松档未成句给轻代价（保留6伤与话柄+1，补齐可感知音效/轻振动/Boss气泡反馈）
         rawDmg = 6;
+        this.bossQuote = `“${sentenceStr}？话没说全，先记你一次话柄！”`;
+        this.bridge.playSound('slot_locked');
+        this.bridge.vibrate('light');
         this.showToast(
           this.grudgeCount === 1
             ? '未成句留话柄(1次) · 轻松档三星需全程零话柄！'
             : `未成句刮痧 · 本局已留 ${this.grudgeCount} 次话柄`,
           '#F59E0B',
           2.2
+        );
+        this.spawnCallout(
+          this.layout.bossRect.x + this.layout.bossRect.w * 0.5,
+          this.layout.bossRect.y + this.layout.bossRect.h * 0.5,
+          `未成句 · 话柄 +1 (${this.grudgeCount})`,
+          '按【老板+动+！】成句即可零话柄',
+          '#F59E0B',
+          false,
+          'warning'
         );
       }
     }
@@ -5061,8 +5130,17 @@ export class GameCore {
     if (wasTutorial && this.isTutorialMatch && prevTutorialStep === 3) {
       finalDmg = Math.max(finalDmg, this.bossShield);
     }
-    const isBigPoster = !isFakePieShot && (isFormedCombo || hitWeakness || inOverdrive || finalDmg >= 65);
-    const isCrit = !isFakePieShot && (isBigPoster || (isFormedCombo && (filled.length >= 3 || keywordCount >= 1)));
+    // [PLACEHOLDER] G1+N5: 相对护盾大字报门槛(45%) + 收口单发普通成句，不再一成句就大字报与顿帧
+    const bigPosterDmgThreshold = Math.round(Math.max(1, this.bossMaxShield) * 0.45);
+    const isBigPoster =
+      !isFakePieShot &&
+      (hitWeakness ||
+        inOverdrive ||
+        finalDmg >= bigPosterDmgThreshold ||
+        (isFormedCombo && this.comboCount >= 2));
+    const isCrit =
+      !isFakePieShot &&
+      (isBigPoster || (isFormedCombo && (filled.length >= 3 || keywordCount >= 1)));
 
     if (!isFakePieShot && isFormedCombo && (this.comboCount === 3 || this.comboCount === 5 || this.comboCount === 8)) {
       const { arenaRect, scale } = this.layout;
@@ -5200,6 +5278,7 @@ export class GameCore {
         : '#64748B',
       isUltimate: isBigPoster,
       isCrit,
+      comboChainCount: this.comboCount,
       damage: finalDmg,
       pierceShield: !isFakePieShot && comboMatch?.kind === 'formal_pierce',
       trueDamage: false,
@@ -5269,6 +5348,9 @@ export class GameCore {
     }
     this.bossShield = Math.max(0, this.bossShield - p.damage);
     this.addMatchScore(p.damage * 10);
+    if (p.hitWeakness && combo && combo.kind !== 'normal_counter') {
+      this.formedWeaknessHitCount += 1;
+    }
     this.bossHitTimer = p.isBigPoster || combo?.interruptBanner ? 0.78 : 0.45;
     this.bossMood = p.isBigPoster || combo?.interruptBanner ? 'shocked' : 'hit';
 
@@ -5290,10 +5372,21 @@ export class GameCore {
     const shouldTriggerStutter =
       p.hitWeakness || combo?.kind === 'inverted_retort' || combo?.kind === 'mirror_reversal';
     let appliedFlusteredQuote = false;
+    // [PLACEHOLDER] N2+H4: 标准档第2波起命中显形3秒；困难档全波未破锁时命中显形2秒
+    const timedRevealSec =
+      this.difficulty === 'hell' && !this.hardAssistUsed
+        ? 2.0
+        : this.difficulty === 'normal' && this.bossWaveIndex >= 1
+        ? 3.0
+        : 0;
+    const usesTimedReveal = timedRevealSec > 0;
 
     if (p.hitWeakness && !this.bossWeaknessRevealed) {
       this.consecutiveWeaknessHits += 1;
       this.bossWeaknessRevealed = true;
+      if (usesTimedReveal) {
+        this.weaknessRevealTimer = timedRevealSec;
+      }
       this.probedMissWeaknesses = [];
       this.bossQuotePool = this.buildBossQuotePool(
         this.matchBossQueue[this.bossWaveIndex % this.matchBossQueue.length] ?? BOSS_WAVES[0],
@@ -5307,13 +5400,16 @@ export class GameCore {
         this.layout.shieldBubbleRect.x + this.layout.shieldBubbleRect.w * 0.5,
         this.layout.shieldBubbleRect.y + this.layout.shieldBubbleRect.h + 12 * this.layout.scale,
         `识破弱点！[${this.bossWeaknessTag}]`,
-        '后续命中均享 ×1.55 破盾暴击',
+        usesTimedReveal ? `限时显形 ${timedRevealSec} 秒 · 乘胜追击 ×1.55` : '后续命中均享 ×1.55 破盾暴击',
         '#00F5D4',
         true,
         'burst'
       );
     } else {
       if (p.hitWeakness) {
+        if (usesTimedReveal) {
+          this.weaknessRevealTimer = timedRevealSec;
+        }
         this.consecutiveWeaknessHits += 1;
         if (
           (this.difficulty === 'hell' || this.difficulty === 'normal') &&
@@ -5442,15 +5538,16 @@ export class GameCore {
     this.cameraShake = Math.max(this.cameraShake, shake);
     this.deskShakeTimer = Math.max(this.deskShakeTimer, p.isBigPoster ? 0.58 : 0.24);
     this.cyberGlitchTimer = Math.max(this.cyberGlitchTimer, p.isBigPoster ? 0.48 : 0.24);
-    if (p.hitWeakness || p.isBigPoster || combo) {
+    // [PLACEHOLDER] N5: 仅命中弱点或大字报（过载 / >=45%护盾单发 / 2+连击成句）触发漫画顿帧，普通单发成句不顿帧
+    if (p.hitWeakness || p.isBigPoster) {
       this.hitStopTimer = 0.15;
-      this.hitStopType = p.hitWeakness ? 'weakness' : p.isBigPoster ? 'big_poster' : 'combo';
+      this.hitStopType = p.hitWeakness ? 'weakness' : 'big_poster';
       this.hitStopPos = { x: p.targetX, y: p.targetY };
       this.hitStopQuote = p.text;
       this.hitStopBossLine = this.bossQuote.replace(/^[“"]|[”"]$/g, '');
     }
     this.bridge.playSound('shield_block');
-    this.bridge.vibrate(p.isBigPoster || p.isCrit ? 'heavy' : 'light');
+    this.bridge.vibrate(p.isBigPoster ? 'heavy' : p.isCrit ? 'medium' : 'light');
 
     // Cyberpunk neon hit burst on Boss / Shield
     const bossHitCx = this.layout.bossRect.x + this.layout.bossRect.w * 0.5;
@@ -5565,7 +5662,7 @@ export class GameCore {
       quoteHeadline,
       semanticSub,
       calloutAccentColor,
-      !isUnformed || p.hitWeakness,
+      Boolean(p.isBigPoster || p.hitWeakness),
       p.hitWeakness ? 'burst' : !isUnformed && combo ? combo.icon : undefined,
       subtleDmgBadge
     );
@@ -5725,17 +5822,17 @@ export class GameCore {
     const targetShields = this.targetBossCount;
     const allShieldsBroken = victory && this.shieldsBroken >= targetShields;
     const zeroGrudge = this.grudgeCount === 0;
+    const hasEasyWeaknessHit = this.formedWeaknessHitCount >= 1;
     const hasSShot = this.hasSGradeShot();
     const targetCombo = isHardMatch ? 5 : 4;
     const comboGoalMet = this.maxCombo >= targetCombo;
 
+    // [PLACEHOLDER] E3: 轻松档三星 = 破完2盾 + 零话柄 + 至少1次成句弱点命中
     const easyStars: number | undefined = isEasyMatch
       ? !victory
         ? 0
-        : allShieldsBroken && zeroGrudge
-        ? 3
-        : allShieldsBroken && this.grudgeCount === 1
-        ? 2
+        : allShieldsBroken
+        ? 1 + (zeroGrudge ? 1 : 0) + (hasEasyWeaknessHit ? 1 : 0)
         : 1
       : undefined;
 
@@ -5756,6 +5853,11 @@ export class GameCore {
             label: '零话柄',
             met: zeroGrudge,
             progressText: zeroGrudge ? '零话柄' : `话柄${this.grudgeCount}次`,
+          },
+          {
+            label: '弱点命中',
+            met: hasEasyWeaknessHit,
+            progressText: hasEasyWeaknessHit ? `弱点×${this.formedWeaknessHitCount}` : '未中弱点',
           },
         ]
       : [
@@ -5793,13 +5895,19 @@ export class GameCore {
       nearMissHook = isEasyMatch
         ? '轻松三星全达成！去标准档（120s · 4盾）继续冲三星！'
         : !isHardMatch
-        ? '标准三星全达成！去困难档（180s · 5盾）挑战满星！'
+        ? '标准三星全达成！去困难档（150s · 5盾）挑战满星！'
         : '困难三星全满达成！你是真正的职场断章大宗师！';
     } else if (isEasyMatch) {
-      nearMissHook =
-        this.grudgeCount === 1
-          ? '差一点就三星！本局仅 1 次话柄，下局零失误直接满星！'
-          : `差一点就三星！本局 ${this.grudgeCount} 次话柄，下局句句成句冲满星！`;
+      if (zeroGrudge && !hasEasyWeaknessHit) {
+        nearMissHook = '差一点就三星！本局零话柄但未命中弱点，下局看准弱点戳一发直冲满星！';
+      } else if (!zeroGrudge && hasEasyWeaknessHit) {
+        nearMissHook =
+          this.grudgeCount === 1
+            ? '差一点就三星！已命中弱点、仅 1 次话柄，下局零失误直接满星！'
+            : `差一点就三星！已命中弱点但有 ${this.grudgeCount} 次话柄，下局句句成句冲满星！`;
+      } else {
+        nearMissHook = '差 2 项冲三星！下局保持零话柄 + 至少戳中 1 次弱点！';
+      }
     } else if (matchStars === 2) {
       if (!comboGoalMet) {
         const comboGap = Math.max(1, targetCombo - this.maxCombo);
@@ -5876,11 +5984,14 @@ export class GameCore {
       rankTitle = '轻松满星反杀王';
       verdict =
         earlyLeaveBonus > 0
-          ? `“零话柄 + 破完${targetShields}盾三星达成！提前 ${earlyLeaveSec} 秒下班，快去标准档继续冲！”`
-          : `“零话柄 + 破完${targetShields}盾三星达成！句句精准成句，老板全程抓不到把柄！”`;
+          ? `“零话柄 + 弱点命中 + 破完${targetShields}盾三星达成！提前 ${earlyLeaveSec} 秒下班，去标准档继续冲！”`
+          : `“零话柄 + 弱点命中 + 破完${targetShields}盾三星达成！句句精准成句，老板全程没脾气！”`;
     } else if (!isEasyMatch && !isHardMatch && matchStars === 3) {
       rankTitle = '标准满星反杀王';
       verdict = `“破完${targetShields}盾 + S级金句 + ${targetCombo}连击三星全满！老板话术被你按在地上摩擦！”`;
+    } else if (isHardMatch && matchStars === 3) {
+      rankTitle = '困难满星大宗师';
+      verdict = `“全波暗语试探 + 破完${targetShields}盾 + S级${targetCombo}连击三星全满！老板彻底词穷！”`;
     } else if (earlyLeaveSec >= 10) {
       rankTitle = '提前打卡反杀王';
       verdict = `“提前 ${earlyLeaveSec} 秒打穿老板防线，早退摸鱼奖 +${earlyLeaveBonus} 分，今天最先冲出电梯！”`;

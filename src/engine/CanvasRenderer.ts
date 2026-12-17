@@ -2043,7 +2043,7 @@ export class CanvasRenderer {
     const streak = core.getActiveDailyStreak();
     const diffGoalText =
       core.difficulty === 'easy'
-        ? `轻松三星: 破完2盾 + 全程零话柄 (${bestStars}/3星)`
+        ? `轻松三星: 破2盾 + 零话柄 + 弱点命中 (${bestStars}/3星)`
         : core.difficulty === 'hell'
         ? `困难三星: 破完5盾 + 拿S + 5连击 (${bestStars}/3星)`
         : `标准三星: 破完4盾 + 拿S + 4连击 (${bestStars}/3星)`;
@@ -2232,7 +2232,7 @@ export class CanvasRenderer {
         key: 'hell',
         id: 'lobby_diff_hell',
         label: '困难',
-        sub: '180s · 5盾 · 冲3星',
+        sub: '150s · 5盾 · 冲3星',
         bgNormal: '#FDEEF0',
         bgSelected: '#F7C6CB',
         borderNormal: '#E7B1B7',
@@ -2656,7 +2656,9 @@ export class CanvasRenderer {
     // Weakness / Intel chip on right side of shield bar (color-coded to match POS / Spearhead tokens!)
     const wkPal = this.getWeaknessPalette(core.bossWeaknessKind);
     const chipText = core.bossWeaknessRevealed
-      ? core.bossWeaknessTag
+      ? core.weaknessRevealTimer > 0
+        ? `${core.bossWeaknessTag} ${Math.ceil(core.weaknessRevealTimer)}s`
+        : core.bossWeaknessTag
       : core.difficulty === 'hell' && !core.hardAssistUsed && !core.isTutorialMatch
       ? '点破锁'
       : '暗语中';
