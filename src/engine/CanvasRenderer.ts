@@ -2660,7 +2660,9 @@ export class CanvasRenderer {
         ? `${core.bossWeaknessTag} ${Math.ceil(core.weaknessRevealTimer)}s`
         : core.bossWeaknessTag
       : core.difficulty === 'hell' && !core.hardAssistUsed && !core.isTutorialMatch
-      ? '点破锁'
+      ? core.lockedSlotIndex >= 0
+        ? '点破锁'
+        : '点识破'
       : '暗语中';
     ctx.font = `900 ${this.fs(10.2, scale, 9.5)}px ${FONT_STACK}`;
     const hasWkIcon = core.bossWeaknessRevealed;
@@ -6991,9 +6993,13 @@ export class CanvasRenderer {
     ctx.restore();
 
     if (hasBonusAd) {
-      const adLabel = s.canRevive ? '看广告冰美式续命 (+60%忍耐)' : '看广告本局积分翻倍 (×2)';
-      const adBg = s.canRevive ? '#059669' : '#D97706';
-      const adBorder = s.canRevive ? '#065F46' : '#92400E';
+      const adLabel = s.canRevive
+        ? s.outcome === 'overtime_fail'
+          ? '看广告加班续时 (+30s反杀)'
+          : '看广告冰美式续命 (+60%忍耐)'
+        : s.doubleScoreCtaLabel || '看广告本局积分翻倍 (×2)';
+      const adBg = s.canRevive ? (s.outcome === 'overtime_fail' ? '#0284C7' : '#059669') : '#D97706';
+      const adBorder = s.canRevive ? (s.outcome === 'overtime_fail' ? '#0369A1' : '#065F46') : '#92400E';
       const placement = s.canRevive ? 'revive_overtime' : 'settlement_double';
       this.drawModalButton(
         ctx,

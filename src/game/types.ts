@@ -652,6 +652,7 @@ export interface SettlementSummary {
   canRevive: boolean;
   doubleScoreAvailable?: boolean;
   doubleScoreUsed?: boolean;
+  doubleScoreCtaLabel?: string;
   rankTitle: string;
   verdict: string;
   damageGrade: 'SSS' | 'S' | 'A' | 'B' | 'C';

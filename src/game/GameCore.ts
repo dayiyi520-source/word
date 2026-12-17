@@ -2018,11 +2018,14 @@ export class GameCore {
     this.pointer = null;
     this.pressedButtonId = null;
     this.bridge.playSound('tap');
+    const hasLockedSlot = this.lockedSlotIndex >= 0;
     this.adSession = {
       placement: 'hard_intel_unlock',
-      title: '战术特权 · 破锁识破',
-      subtitle: '看一段激励视频，本局永久破除封锁格并直接识破当前Boss弱点！',
-      rewardLabel: '永久解锁第5格 + 识破Boss弱点',
+      title: hasLockedSlot ? '战术特权 · 破锁识破' : '战术特权 · 全波识破',
+      subtitle: hasLockedSlot
+        ? '看一段激励视频，本局永久破除封锁格并识破全部Boss弱点！'
+        : '看一段激励视频，本局永久识破全部Boss弱点并免疫外格封锁！',
+      rewardLabel: '永久识破全波弱点 + 解锁5槽',
       timer: 0,
       duration: 2.4,
       returnState: this.state === 'PAUSED' ? this.prePauseState : this.state,
@@ -2047,19 +2050,26 @@ export class GameCore {
       return;
     }
 
+    const isOvertimeRevive = this.settlement?.outcome === 'overtime_fail';
     const metaByPlacement: Record<
       RewardedAdPlacement,
       { title: string; subtitle: string; rewardLabel: string }
     > = {
-      revive_overtime: {
-        title: '冰美式续命投放中…',
-        subtitle: '观看完整激励即可恢复 60% 忍耐度并清理压顶话术',
-        rewardLabel: '忍耐恢复 60% + 清场续命',
-      },
+      revive_overtime: isOvertimeRevive
+        ? {
+            title: '加班续时审批中…',
+            subtitle: '观看完整激励即可获 +30 秒加时并清理压顶话术',
+            rewardLabel: '加时 +30s + 清场反杀',
+          }
+        : {
+            title: '冰美式续命投放中…',
+            subtitle: '观看完整激励即可恢复 60% 忍耐度并清理压顶话术',
+            rewardLabel: '忍耐恢复 60% + 清场续命',
+          },
       hard_intel_unlock: {
         title: '战术外挂加载中…',
-        subtitle: '观看完整激励即可永久解除锁槽并识破当前Boss弱点',
-        rewardLabel: '永久解锁第5格 + 识破弱点',
+        subtitle: '观看完整激励即可永久识破全波Boss弱点并免疫封锁',
+        rewardLabel: '永久识破弱点 + 解锁5槽',
       },
       settlement_double: {
         title: '摸鱼双倍奖金核算中…',
@@ -2215,11 +2225,33 @@ export class GameCore {
 
   public reviveOvertime(): void {
     if (this.reviveUsed || this.state !== 'SETTLEMENT') return;
+    const prevOutcome = this.settlement?.outcome;
     this.reviveUsed = true;
-    this.endurance = 60;
-    this.enduranceTrail = 60;
-    this.bossQuote = '“什么？！你居然喝了冰美式续命？！”';
     this.settlement = null;
+
+    if (this.bossShield <= 0 && this.shieldsBroken < this.targetBossCount) {
+      this.advanceBossWave();
+    }
+
+    if (prevOutcome === 'overtime_fail') {
+      // [PLACEHOLDER] IAA: 超时失败看广告续时 +30 秒，并保底恢复 40% 忍耐度
+      this.timeLeft = Math.max(this.timeLeft, 30);
+      const minEndurance = Math.round(this.maxEndurance * 0.4);
+      if (this.endurance < minEndurance) {
+        this.endurance = minEndurance;
+      }
+      this.enduranceTrail = this.endurance;
+      this.bossQuote = '“什么？！你居然主动申请加班加时？！”';
+    } else {
+      const targetEndurance = Math.round(this.maxEndurance * 0.6);
+      this.endurance = Math.max(this.endurance, targetEndurance);
+      this.enduranceTrail = this.endurance;
+      if (this.timeLeft < 15) {
+        this.timeLeft = 15;
+      }
+      this.bossQuote = '“什么？！你居然喝了冰美式续命？！”';
+    }
+
     const safeLineY = this.layout.arenaRect.y + this.layout.arenaRect.h * 0.62;
     this.banners = this.banners.filter((b) => b.y + b.h < safeLineY);
     for (const b of this.banners) {
@@ -2227,7 +2259,14 @@ export class GameCore {
     }
     this.state = 'PLAYING';
     this.bridge.playSound('heal');
-    this.showToast('加班续命成功！忍耐度恢复至 60%', '#16A34A', 2.8, 'coffee');
+    this.showToast(
+      prevOutcome === 'overtime_fail'
+        ? '加班续时成功！获得 +30 秒反杀时间！'
+        : '加班续命成功！忍耐度恢复至 60%',
+      '#16A34A',
+      2.8,
+      'coffee'
+    );
     this.syncBgm();
   }
 
@@ -5878,17 +5917,30 @@ export class GameCore {
           },
         ];
 
-    // High-leverage "差一点就三星" / next-tier hook directly above the Replay button
+    // High-leverage "差一点就三星" / next-tier hook directly above the Replay / Ad button
+    const canReviveNow = outcome !== 'victory' && !this.reviveUsed;
     const shieldsLeft = Math.max(0, targetShields - this.shieldsBroken);
     let nearMissHook = '';
     let nearMissUrgent = true;
     if (!victory) {
       if (shieldsLeft === 1) {
-        nearMissHook = `就差 1 盾通关！已破 ${this.shieldsBroken}/${targetShields} 盾，再来一局直接拿下！`;
+        nearMissHook = canReviveNow
+          ? outcome === 'overtime_fail'
+            ? `就差 1 盾通关！看广告续时 +30s 直接拿下第 ${targetShields} 盾！`
+            : `就差 1 盾通关！喝杯冰美式续命直接拿下第 ${targetShields} 盾！`
+          : `就差 1 盾通关！已破 ${this.shieldsBroken}/${targetShields} 盾，再来一局直接拿下！`;
       } else if (this.shieldsBroken > 0) {
-        nearMissHook = `还差 ${shieldsLeft} 盾通关！趁手感正热，再切一局冲破防线！`;
+        nearMissHook = canReviveNow
+          ? outcome === 'overtime_fail'
+            ? `还差 ${shieldsLeft} 盾通关！看广告续时 +30s 继续抢破防线！`
+            : `还差 ${shieldsLeft} 盾通关！看广告恢复 60% 忍耐继续反击！`
+          : `还差 ${shieldsLeft} 盾通关！趁手感正热，再切一局冲破防线！`;
       } else {
-        nearMissHook = '差一点破盾！优先点「老板」+ 橙色【动】字 +「！」抢破第 1 盾！';
+        nearMissHook = canReviveNow
+          ? outcome === 'overtime_fail'
+            ? '还差一点破盾！看广告加时 30s，点「老板」+【动】+「！」抢破首盾！'
+            : '差点顶住！看广告续命 60% 忍耐，优先点「老板」+【动】+「！」破首盾！'
+          : '差一点破盾！优先点「老板」+ 橙色【动】字 +「！」抢破第 1 盾！';
       }
     } else if (matchStars === 3) {
       nearMissUrgent = false;
@@ -6097,12 +6149,34 @@ export class GameCore {
       score: this.score,
       bestScore: this.meta.bestScore,
       isNewBest,
-      canRevive: outcome === 'collapse_fail' && !this.reviveUsed,
+      canRevive: canReviveNow,
       doubleScoreAvailable:
         !this.settlementDoubleUsed &&
         this.score > 0 &&
-        outcome !== 'collapse_fail',
+        (outcome === 'victory' || this.reviveUsed),
       doubleScoreUsed: this.settlementDoubleUsed,
+      doubleScoreCtaLabel: (() => {
+        const doubled = this.score * 2;
+        if (!this.isTutorialMatch && this.meta.bestScore > 0 && this.score <= this.meta.bestScore && doubled > this.meta.bestScore) {
+          return '看广告积分翻倍 ×2 (破个人新高!)';
+        }
+        const rankStep =
+          this.meta.bestScore < 800 && doubled >= 800
+            ? '升工位小刺头!'
+            : this.meta.bestScore < 2500 && doubled >= 2500
+            ? '升反卷急先锋!'
+            : this.meta.bestScore < 6000 && doubled >= 6000
+            ? '升职场剪刀手!'
+            : this.meta.bestScore < 12000 && doubled >= 12000
+            ? '冲断章大宗师!'
+            : '';
+        if (rankStep) {
+          return `看广告积分翻倍 ×2 (${rankStep})`;
+        }
+        return this.score >= 1000
+          ? `看广告积分翻倍 (+${this.score}分)`
+          : '看广告本局积分翻倍 (×2)';
+      })(),
       rankTitle,
       verdict,
       damageGrade,
