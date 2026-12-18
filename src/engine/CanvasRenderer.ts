@@ -3422,15 +3422,15 @@ export class CanvasRenderer {
     const tagBorder = isBroken ? '#86EFAC' : isStutter ? '#7DD3FC' : core.bossWeaknessRevealed ? wkPal.border : '#D5C3A3';
     const tagInk = isBroken ? '#047857' : isStutter ? '#0369A1' : core.bossWeaknessRevealed ? wkPal.ink : '#7A5D3E';
 
-    ctx.font = `800 ${this.fs(9.6, scale, 9)}px ${FONT_STACK}`;
+    ctx.font = `800 ${this.fs(10.6, scale, 10)}px ${FONT_STACK}`;
     const maxTagW = r.w - 16 * scale;
     const showDot = !isBroken && !isStutter && core.bossWeaknessRevealed;
     const dotSpace = showDot ? 9 * scale : 0;
     const tagTxt = this.truncateText(ctx, tagStr, maxTagW - 12 * scale - dotSpace);
     const pillW = Math.min(maxTagW, ctx.measureText(tagTxt).width + 12 * scale + dotSpace);
-    const pillH = Math.round(16 * scale);
+    const pillH = Math.round(18 * scale);
     const pillX = r.x + 8 * scale;
-    const pillY = r.y + 6 * scale;
+    const pillY = r.y + 5 * scale;
     this.fillRoundRect(ctx, pillX, pillY, pillW, pillH, 4.5 * scale, tagBg);
     this.strokeRoundRect(ctx, pillX, pillY, pillW, pillH, 4.5 * scale, tagBorder, 1);
 
@@ -3450,7 +3450,7 @@ export class CanvasRenderer {
     ctx.font = `700 ${this.fs(11.6, scale, 10.8)}px ${FONT_STACK}`;
     ctx.fillStyle = isBroken ? '#78716C' : '#3B2818';
     ctx.textBaseline = 'top';
-    const quoteTop = pillY + pillH + Math.round(5 * scale);
+    const quoteTop = pillY + pillH + Math.round(4 * scale);
     const lines = this.wrapTextLines(ctx, core.bossQuote, r.w - 18 * scale, 3);
     const lineStep = Math.round(14.5 * scale);
     for (let i = 0; i < lines.length; i++) {
@@ -3513,12 +3513,12 @@ export class CanvasRenderer {
 
     // Compact Active Run-Perks Stamp Ribbon at top of arena when player has drafted perks
     if (core.activeRunPerks.length > 0 && core.overdriveTimer <= 0 && core.tutorialStep === 0) {
-      const chipH = Math.round(17 * scale);
+      const chipH = Math.round(19 * scale);
       const chipGap = Math.round(5 * scale);
-      ctx.font = `800 ${this.fs(8.8, scale, 8)}px ${FONT_STACK}`;
+      ctx.font = `800 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
       const chips = core.activeRunPerks.map((p) => {
         const tw = ctx.measureText(p.shortTag).width;
-        return { perk: p, w: Math.round(tw + 21 * scale) };
+        return { perk: p, w: Math.round(tw + 23 * scale) };
       });
       const totalW =
         chips.reduce((acc, c) => acc + c.w, 0) + Math.max(0, chips.length - 1) * chipGap;
@@ -3531,16 +3531,16 @@ export class CanvasRenderer {
         this.drawVectorIcon(
           ctx,
           c.perk.icon,
-          cxCursor + 8.5 * scale,
+          cxCursor + 9 * scale,
           cyTop + chipH * 0.5,
-          9.5 * scale,
+          10 * scale,
           c.perk.accentColor
         );
-        ctx.font = `800 ${this.fs(8.6, scale, 7.8)}px ${FONT_STACK}`;
+        ctx.font = `800 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
         ctx.fillStyle = c.perk.inkColor;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(c.perk.shortTag, cxCursor + 15.5 * scale, cyTop + chipH * 0.5 + 0.4);
+        ctx.fillText(c.perk.shortTag, cxCursor + 16.5 * scale, cyTop + chipH * 0.5 + 0.4);
         cxCursor += c.w + chipGap;
       }
     }
@@ -3672,7 +3672,7 @@ export class CanvasRenderer {
     ctx.stroke();
     ctx.restore();
 
-    ctx.font = `700 ${this.fs(9.3, scale, 8.6)}px ${FONT_STACK}`;
+    ctx.font = `700 ${this.fs(10.4, scale, 10)}px ${FONT_STACK}`;
     ctx.fillStyle =
       dangerRatio > 0.65
         ? 'rgba(185, 28, 28, 0.72)'
@@ -3983,44 +3983,44 @@ export class CanvasRenderer {
       const blink = 0.65 + 0.35 * Math.sin(core.totalTime * 14);
       ctx.save();
       ctx.globalAlpha = blink;
-      ctx.font = `900 ${this.fs(9.8, scale, 9.2)}px ${FONT_STACK}`;
+      ctx.font = `900 ${this.fs(10.5, scale, 10)}px ${FONT_STACK}`;
       ctx.fillStyle = '#DC2626';
       ctx.textAlign = 'right';
       ctx.fillText('即将压顶!', banner.x + banner.w - 8 * scale, hCy + 0.5);
       ctx.restore();
     } else if (showGildDone) {
       // Golden refined stamp badge on header right (procedural star icon, zero emoji)
-      const pillW = Math.round(52 * scale);
-      const pillH = Math.round(14 * scale);
+      const pillW = Math.round(58 * scale);
+      const pillH = Math.round(16 * scale);
       const pillX = banner.x + banner.w - pillW - 6 * scale;
       const pillY = hCy - pillH * 0.5;
       this.fillRoundRect(ctx, pillX, pillY, pillW, pillH, 4 * scale, '#FEF08A');
       this.strokeRoundRect(ctx, pillX, pillY, pillW, pillH, 4 * scale, '#D97706', 1.1);
       this.drawStarIcon(ctx, pillX + 8.5 * scale, hCy, 3.6 * scale, '#F59E0B', '#B45309');
-      ctx.font = `800 ${this.fs(8.6, scale, 8)}px ${FONT_STACK}`;
+      ctx.font = `800 ${this.fs(10, scale, 9.5)}px ${FONT_STACK}`;
       ctx.fillStyle = '#92400E';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('已镀金', pillX + 15 * scale, hCy + 0.4);
+      ctx.fillText('已镀金', pillX + 15.5 * scale, hCy + 0.4);
     } else if (showGildProgress) {
       // Compact Slice-to-Gild progress pill with procedural golden pips
       const pipCount = Math.min(4, gildThreshold);
       const pipR = 2.4 * scale;
       const pipGap = 6.6 * scale;
       const pipsW = (pipCount - 1) * pipGap + pipR * 2;
-      const pillW = Math.round(44 * scale + pipsW);
-      const pillH = Math.round(14 * scale);
+      const pillW = Math.round(52 * scale + pipsW);
+      const pillH = Math.round(16 * scale);
       const pillX = banner.x + banner.w - pillW - 6 * scale;
       const pillY = hCy - pillH * 0.5;
       const hasAny = gildProgress > 0;
       this.fillRoundRect(ctx, pillX, pillY, pillW, pillH, 4 * scale, hasAny ? '#FEF9C3' : 'rgba(255, 251, 235, 0.78)');
       this.strokeRoundRect(ctx, pillX, pillY, pillW, pillH, 4 * scale, hasAny ? '#D97706' : '#C9B38C', 1.0);
-      ctx.font = `800 ${this.fs(8.4, scale, 7.8)}px ${FONT_STACK}`;
+      ctx.font = `800 ${this.fs(10, scale, 9.5)}px ${FONT_STACK}`;
       ctx.fillStyle = hasAny ? '#B45309' : '#7C6244';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText('切字镀金', pillX + 4.5 * scale, hCy + 0.4);
-      const pipStartX = pillX + 40 * scale;
+      const pipStartX = pillX + 47.5 * scale;
       for (let p = 0; p < pipCount; p++) {
         const px = pipStartX + p * pipGap;
         ctx.beginPath();
@@ -4040,12 +4040,12 @@ export class CanvasRenderer {
         }
       }
     } else if (isPressingClose) {
-      ctx.font = `800 ${this.fs(9.6, scale, 9)}px ${FONT_STACK}`;
+      ctx.font = `800 ${this.fs(10.4, scale, 9.8)}px ${FONT_STACK}`;
       ctx.fillStyle = '#C2410C';
       ctx.textAlign = 'right';
       ctx.fillText('逼近中', banner.x + banner.w - 8 * scale, hCy + 0.5);
     } else if (isMovingDown && core.tutorialStep === 0) {
-      ctx.font = `700 ${this.fs(9.2, scale, 8.6)}px ${FONT_STACK}`;
+      ctx.font = `700 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
       ctx.fillStyle = 'rgba(133, 105, 70, 0.72)';
       ctx.textAlign = 'right';
       ctx.fillText('下压中', banner.x + banner.w - 8 * scale, hCy + 0.5);
@@ -4331,12 +4331,12 @@ export class CanvasRenderer {
         : tok.posTag === 'VERB'
         ? COLORS.verbAmberDark
         : posColor;
-      const badgeW = Math.round((tok.isCompound ? 20.5 : tok.posTag === 'VERB' ? 12.2 : 11.2) * scale);
-      const badgeH = Math.round((tok.posTag === 'VERB' ? 11 : 10.2) * scale);
-      const bx = tx + tw - badgeW - 2.1 * scale;
-      const by = ty + faceH - badgeH - 1.9 * scale;
+      const badgeW = Math.round((tok.isCompound ? 23 : tok.posTag === 'VERB' ? 13.5 : 12.5) * scale);
+      const badgeH = Math.round((tok.posTag === 'VERB' ? 12 : 11.5) * scale);
+      const bx = tx + tw - badgeW - 1.8 * scale;
+      const by = ty + faceH - badgeH - 1.6 * scale;
       this.fillRoundRect(ctx, bx, by, badgeW, badgeH, 2.8 * scale, posPillBg);
-      ctx.font = `900 ${this.fs(tok.isCompound ? 7.4 : 7.9, scale, 6.8)}px ${FONT_STACK}`;
+      ctx.font = `900 ${this.fs(tok.isCompound ? 8.6 : 9.0, scale, 8.2)}px ${FONT_STACK}`;
       ctx.fillStyle = posPillText;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -4858,8 +4858,8 @@ export class CanvasRenderer {
           : isQuestion
           ? '打断'
           : '破盾';
-        const tagW = Math.min(sr.w * 0.43, 30 * scale);
-        const tagH = Math.max(12 * scale, faceH - 8 * scale);
+        const tagW = Math.min(sr.w * 0.45, 33 * scale);
+        const tagH = Math.max(13 * scale, faceH - 8 * scale);
         const tagX = sr.x + sr.w - tagW - 3.5 * scale;
         const tagY = sr.y + yOff + (faceH - tagH) * 0.5;
         const tagBg = isSelf
@@ -4874,7 +4874,7 @@ export class CanvasRenderer {
           ? '#F3E8FF'
           : '#FEF3C7';
         this.fillRoundRect(ctx, tagX, tagY, tagW, tagH, 3.5 * scale, tagBg);
-        ctx.font = `800 ${this.fs(8.1, scale, 7.4)}px ${FONT_STACK}`;
+        ctx.font = `800 ${this.fs(9.6, scale, 9)}px ${FONT_STACK}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = isLoaded
@@ -5012,8 +5012,8 @@ export class CanvasRenderer {
 
           // Top-pinned "点此删" badge pill
           ctx.globalAlpha = 1;
-          const badgeW = Math.round(44 * scale);
-          const badgeH = Math.round(16 * scale);
+          const badgeW = Math.round(50 * scale);
+          const badgeH = Math.round(18 * scale);
           const badgeX = Math.round(tCx - badgeW * 0.5);
           const badgeY = Math.round(sr.y - badgeH - 5 * scale - pulse * 1.6 * scale);
           this.fillRoundRect(ctx, badgeX, badgeY, badgeW, badgeH, 5 * scale, '#DC2626');
@@ -5026,7 +5026,7 @@ export class CanvasRenderer {
           ctx.closePath();
           ctx.fillStyle = '#DC2626';
           ctx.fill();
-          ctx.font = `900 ${this.fs(9.2, scale, 8.4)}px ${FONT_STACK}`;
+          ctx.font = `900 ${this.fs(10.4, scale, 9.8)}px ${FONT_STACK}`;
           ctx.fillStyle = '#FFFFFF';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -5151,7 +5151,7 @@ export class CanvasRenderer {
       this.fillRoundRect(ctx, lr.x, lr.y, lr.w, lr.h, rad, '#FDF2F4');
       this.strokeRoundRect(ctx, lr.x, lr.y, lr.w, lr.h, rad, '#DC2626', 1.5);
       this.drawPadlockIcon(ctx, lr.x + lr.w * 0.5, lr.y + lr.h * 0.42, 15 * scale, '#DC2626');
-      ctx.font = `800 ${this.fs(9.2, scale, 8.6)}px ${FONT_STACK}`;
+      ctx.font = `800 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
       ctx.fillStyle = '#DC2626';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -5290,11 +5290,11 @@ export class CanvasRenderer {
       : tile.posTag === 'VERB'
       ? '#FEF3C7'
       : '#F3E8FF';
-    ctx.font = `800 ${this.fs(7.8, scale, 7.2)}px ${FONT_STACK}`;
-    const pillW = Math.min(r.w - 6 * scale, Math.max(14 * scale, ctx.measureText(posStr).width + 6 * scale));
-    const pillH = Math.round(10 * scale);
+    ctx.font = `800 ${this.fs(9.2, scale, 8.8)}px ${FONT_STACK}`;
+    const pillW = Math.min(r.w - 4 * scale, Math.max(16 * scale, ctx.measureText(posStr).width + 7 * scale));
+    const pillH = Math.round(12 * scale);
     const pillX = drawX + (r.w - pillW) * 0.5;
-    const pillY = r.y + faceH - pillH - 2 * scale;
+    const pillY = r.y + faceH - pillH - 1.5 * scale;
     this.fillRoundRect(ctx, pillX, pillY, pillW, pillH, 3 * scale, posPillBg);
     ctx.fillStyle = posCol;
     ctx.fillText(posStr, drawX + r.w * 0.5, pillY + pillH * 0.5 + 0.3);
@@ -5513,15 +5513,15 @@ export class CanvasRenderer {
       ctx.fillText(f.text, 0, -2 * scale);
 
       const posMini = f.isCompound ? '热词' : f.posTag === 'SUB' ? '主' : f.posTag === 'VERB' ? '动' : '标';
-      ctx.font = `900 ${this.fs(8, scale, 7.2)}px ${FONT_STACK}`;
+      ctx.font = `900 ${this.fs(9.4, scale, 8.8)}px ${FONT_STACK}`;
       ctx.fillStyle = posColor;
-      ctx.fillText(posMini, 0, h * 0.5 - 7 * scale);
+      ctx.fillText(posMini, 0, h * 0.5 - 7.5 * scale);
       ctx.restore();
     }
   }
 
   private drawProjectiles(ctx: CanvasRenderingContext2D, core: GameCore): void {
-    const { scale } = core.layout;
+    const { scale, stage } = core.layout;
     for (const p of core.projectiles) {
       const u = Math.max(0, Math.min(1, p.progress));
       const ease = 1 - Math.pow(1 - u, 2);
@@ -5534,6 +5534,38 @@ export class CanvasRenderer {
       const pillW = Math.max(82 * scale, ctx.measureText(p.text).width + padX * 2);
       const pillH = (p.isBigPoster ? 38 : 32) * scale;
 
+      // P1.1 Causal chain: show the original Boss sentence strip towed above heavy/combo/weakness retorts
+      const showSourceTag =
+        p.damage > 0 &&
+        Boolean(p.sourceSentence) &&
+        (p.isBigPoster || p.hitWeakness || (p.comboMatch && p.comboMatch.kind !== 'normal_counter'));
+      if (showSourceTag && p.sourceSentence) {
+        const cleanSrc = p.sourceSentence.replace(/^[“"]|[”"]$/g, '');
+        ctx.font = `700 ${this.fs(10.5, scale, 10)}px ${FONT_STACK}`;
+        const srcText = `原话「${this.truncateText(ctx, cleanSrc, 148 * scale)}」✂`;
+        const srcW = Math.min(stage.w - 24 * scale, ctx.measureText(srcText).width + 14 * scale);
+        const srcH = Math.round(19 * scale);
+        const srcY = py - pillH * 0.5 - srcH - 5 * scale;
+        const srcX = Math.max(
+          stage.x + 10 * scale,
+          Math.min(stage.x + stage.w - srcW - 10 * scale, px - srcW * 0.5)
+        );
+        ctx.strokeStyle = '#7C5C38';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(px, srcY + srcH);
+        ctx.lineTo(px, py - pillH * 0.5);
+        ctx.stroke();
+
+        this.fillRoundRect(ctx, srcX, srcY, srcW, srcH, 5 * scale, '#FBF3DE');
+        this.strokeRoundRect(ctx, srcX, srcY, srcW, srcH, 5 * scale, '#7C5C38', 1.3);
+        ctx.fillStyle = '#5C4328';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(srcText, srcX + srcW * 0.5, srcY + srcH * 0.5 + 0.3);
+      }
+
+      ctx.font = `900 ${this.fs(p.isBigPoster ? 18 : 15, scale, 13)}px ${FONT_STACK}`;
       this.fillRoundRect(ctx, px - pillW * 0.5, py - pillH * 0.5 + 3, pillW, pillH, 9 * scale, 'rgba(30, 21, 11, 0.25)');
       this.fillRoundRect(ctx, px - pillW * 0.5, py - pillH * 0.5, pillW, pillH, 9 * scale, '#FFFDF8');
       this.strokeRoundRect(ctx, px - pillW * 0.5, py - pillH * 0.5, pillW, pillH, 9 * scale, p.color || '#DC2626', 2.4);
@@ -5546,40 +5578,106 @@ export class CanvasRenderer {
     }
   }
 
+  private traceTornScrapPath(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    half: 'left' | 'right' | undefined,
+    scale: number
+  ): void {
+    const hw = w * 0.5;
+    const hh = h * 0.5;
+    const tooth = Math.max(2.5, 3.6 * scale);
+    ctx.beginPath();
+    if (half === 'left') {
+      ctx.moveTo(-hw, -hh);
+      ctx.lineTo(hw, -hh);
+      ctx.lineTo(hw - tooth, -hh * 0.5);
+      ctx.lineTo(hw + tooth * 0.45, 0);
+      ctx.lineTo(hw - tooth, hh * 0.5);
+      ctx.lineTo(hw, hh);
+      ctx.lineTo(-hw, hh);
+      ctx.closePath();
+    } else if (half === 'right') {
+      ctx.moveTo(hw, -hh);
+      ctx.lineTo(-hw, -hh);
+      ctx.lineTo(-hw + tooth, -hh * 0.5);
+      ctx.lineTo(-hw - tooth * 0.45, 0);
+      ctx.lineTo(-hw + tooth, hh * 0.5);
+      ctx.lineTo(-hw, hh);
+      ctx.lineTo(hw, hh);
+      ctx.closePath();
+    } else {
+      ctx.rect(-hw, -hh, w, h);
+    }
+  }
+
   private drawSplitScraps(ctx: CanvasRenderingContext2D, core: GameCore): void {
     const { scale } = core.layout;
     for (const s of core.splitScraps) {
-      const alpha = Math.max(0, 1 - s.age / s.maxAge);
+      const alpha = Math.max(0, 1 - Math.pow(s.age / s.maxAge, 1.4));
+      const popScale = 1 + Math.max(0, 1 - s.age / 0.14) * 0.24;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(s.x + s.w * 0.5, s.y + s.h * 0.5);
       ctx.rotate(s.rot);
-      this.fillRoundRect(ctx, -s.w * 0.5, -s.h * 0.5, s.w, s.h, 3.5 * scale, s.color);
+      ctx.scale(popScale, popScale);
+
+      // Solid kraft depth offset (no blur)
+      ctx.save();
+      ctx.translate(0, 2.2 * scale);
+      this.traceTornScrapPath(ctx, s.w, s.h, s.half, scale);
+      ctx.fillStyle = '#8F714A';
+      ctx.fill();
+      ctx.restore();
+
+      // Main torn kraft piece
+      this.traceTornScrapPath(ctx, s.w, s.h, s.half, scale);
+      ctx.fillStyle = s.color;
+      ctx.fill();
 
       // Clip inside paper half and render the torn left/right half of the sliced character!
       if (s.text) {
         ctx.save();
-        this.roundRectPath(ctx, -s.w * 0.5, -s.h * 0.5, s.w, s.h, 3.5 * scale);
+        this.traceTornScrapPath(ctx, s.w, s.h, s.half, scale);
         ctx.clip();
-        ctx.font = `900 ${this.fs(15, scale, 12.5)}px ${FONT_STACK}`;
-        ctx.fillStyle = 'rgba(59, 40, 24, 0.82)';
+        ctx.font = `900 ${this.fs(16, scale, 13)}px ${FONT_STACK}`;
+        ctx.fillStyle = '#3B2818';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const textShiftX = s.half === 'left' ? s.w * 0.36 : s.half === 'right' ? -s.w * 0.36 : 0;
+        const textShiftX = s.half === 'left' ? s.w * 0.34 : s.half === 'right' ? -s.w * 0.34 : 0;
         ctx.fillText(s.text, textShiftX, 0);
 
-        // Crisp white paper tear seam along the cut edge
-        const seamX = s.half === 'left' ? s.w * 0.5 - 1 : -s.w * 0.5 + 1;
-        ctx.strokeStyle = 'rgba(255, 253, 247, 0.9)';
-        ctx.lineWidth = 1.6;
+        // Crisp white jagged paper-core tear edge
+        const hw = s.w * 0.5;
+        const hh = s.h * 0.5;
+        const tooth = Math.max(2.5, 3.6 * scale);
+        ctx.strokeStyle = '#FFFDF7';
+        ctx.lineWidth = 2.4 * scale;
         ctx.beginPath();
-        ctx.moveTo(seamX, -s.h * 0.5);
-        ctx.lineTo(seamX, s.h * 0.5);
+        if (s.half === 'left') {
+          ctx.moveTo(hw - 0.8, -hh);
+          ctx.lineTo(hw - tooth - 0.8, -hh * 0.5);
+          ctx.lineTo(hw + tooth * 0.45 - 0.8, 0);
+          ctx.lineTo(hw - tooth - 0.8, hh * 0.5);
+          ctx.lineTo(hw - 0.8, hh);
+        } else if (s.half === 'right') {
+          ctx.moveTo(-hw + 0.8, -hh);
+          ctx.lineTo(-hw + tooth + 0.8, -hh * 0.5);
+          ctx.lineTo(-hw - tooth * 0.45 + 0.8, 0);
+          ctx.lineTo(-hw + tooth + 0.8, hh * 0.5);
+          ctx.lineTo(-hw + 0.8, hh);
+        }
         ctx.stroke();
         ctx.restore();
       }
 
-      this.strokeRoundRect(ctx, -s.w * 0.5, -s.h * 0.5, s.w, s.h, 3.5 * scale, COLORS.folderBorder, 1.1);
+      // Crisp dark-brown comic outer outline so flying scraps pop cleanly against #F6F2E9 paper
+      this.traceTornScrapPath(ctx, s.w, s.h, s.half, scale);
+      ctx.strokeStyle = COLORS.inkDark;
+      ctx.lineWidth = 1.9 * scale;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -5593,16 +5691,25 @@ export class CanvasRenderer {
     for (let i = 1; i < core.slashTrail.length; i++) {
       const p0 = core.slashTrail[i - 1];
       const p1 = core.slashTrail[i];
-      const alpha = Math.max(0, 1 - p1.age / 0.18);
-      ctx.strokeStyle = `rgba(2, 132, 199, ${(alpha * 0.85).toFixed(2)})`;
-      ctx.lineWidth = (2 + (i / core.slashTrail.length) * 5) * scale;
+      const t = i / core.slashTrail.length;
+      const alpha = Math.max(0, 1 - p1.age / 0.2);
+
+      ctx.strokeStyle = `rgba(74, 53, 32, ${(alpha * 0.55).toFixed(2)})`;
+      ctx.lineWidth = (3.4 + t * 6.8) * scale;
       ctx.beginPath();
       ctx.moveTo(p0.x, p0.y);
       ctx.lineTo(p1.x, p1.y);
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.9).toFixed(2)})`;
-      ctx.lineWidth = (1 + (i / core.slashTrail.length) * 2) * scale;
+      ctx.strokeStyle = `rgba(2, 132, 199, ${(alpha * 0.92).toFixed(2)})`;
+      ctx.lineWidth = (2.4 + t * 5.2) * scale;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 253, 247, ${(alpha * 0.96).toFixed(2)})`;
+      ctx.lineWidth = (1.0 + t * 2.2) * scale;
       ctx.beginPath();
       ctx.moveTo(p0.x, p0.y);
       ctx.lineTo(p1.x, p1.y);
@@ -5615,17 +5722,36 @@ export class CanvasRenderer {
     const { scale } = core.layout;
     for (const f of core.slashFlashes) {
       const alpha = Math.max(0, 1 - f.age / f.maxAge);
+      const dx = f.x2 - f.x1;
+      const dy = f.y2 - f.y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const mx = (f.x1 + f.x2) * 0.5;
+      const my = (f.y1 + f.y2) * 0.5;
+      const halfThick = (4.8 * (0.45 + alpha * 0.55)) * scale;
+
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.strokeStyle = '#DC2626';
-      ctx.lineWidth = 4 * scale;
-      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(f.x1, f.y1);
+      ctx.lineTo(mx + nx * halfThick, my + ny * halfThick);
+      ctx.lineTo(f.x2, f.y2);
+      ctx.lineTo(mx - nx * halfThick, my - ny * halfThick);
+      ctx.closePath();
+      ctx.fillStyle = '#E83E4C';
+      ctx.fill();
+      ctx.strokeStyle = COLORS.inkDark;
+      ctx.lineWidth = 1.6 * scale;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
       ctx.beginPath();
       ctx.moveTo(f.x1, f.y1);
       ctx.lineTo(f.x2, f.y2);
-      ctx.stroke();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.8 * scale;
+      ctx.strokeStyle = '#FFFDF7';
+      ctx.lineWidth = 1.9 * scale;
+      ctx.lineCap = 'round';
       ctx.stroke();
       ctx.restore();
     }
@@ -5818,22 +5944,25 @@ export class CanvasRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(core.isTutorialMatch ? '新手特训即将开始' : '职场反杀倒计时', cx, y + 24 * scale);
 
-    // Pulsing comic-outlined countdown digit
+    // Pulsing comic-outlined countdown headline (instant punchy 开怼! for sub-1s start)
     const digitColor = digit === 1 ? '#E83E4C' : digit === 2 ? '#F59E0B' : '#0284C7';
+    const countText = core.countdownTimer <= 1.0 ? '开怼!' : String(digit);
     ctx.save();
     ctx.translate(cx, cy + 2 * scale);
     ctx.scale(popScale, popScale);
-    ctx.font = `900 ${this.fs(62, scale, 44)}px ${MONO_STACK}`;
+    ctx.font = `900 ${this.fs(core.countdownTimer <= 1.0 ? 44 : 62, scale, 34)}px ${
+      core.countdownTimer <= 1.0 ? FONT_STACK : MONO_STACK
+    }`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#4A3520';
-    ctx.fillText(String(digit), 0, 3.5 * scale);
+    ctx.fillText(countText, 0, 3.5 * scale);
     ctx.lineWidth = Math.max(3, 4.5 * scale);
     ctx.strokeStyle = '#4A3520';
     ctx.lineJoin = 'round';
-    ctx.strokeText(String(digit), 0, 0);
+    ctx.strokeText(countText, 0, 0);
     ctx.fillStyle = digitColor;
-    ctx.fillText(String(digit), 0, 0);
+    ctx.fillText(countText, 0, 0);
     ctx.restore();
 
     // Urgent prep prompt at bottom of card
@@ -5853,22 +5982,45 @@ export class CanvasRenderer {
     ctx.fillStyle = 'rgba(255, 253, 248, 0.35)';
     ctx.fillRect(stage.x, stage.y, stage.w, stage.h);
 
-    const cardW = Math.min(stage.w - 32 * scale, 290 * scale);
-    const cardH = 74 * scale;
+    const hasSource = Boolean(core.hitStopSourceLine);
+    const cardW = Math.min(stage.w - 32 * scale, 296 * scale);
+    const cardH = (hasSource ? 98 : 76) * scale;
     const cx = stage.x + stage.w * 0.5;
     const cy = stage.y + stage.h * 0.42;
     this.fillRoundRect(ctx, cx - cardW * 0.5, cy - cardH * 0.5, cardW, cardH, 12 * scale, '#FEF08A');
     this.strokeRoundRect(ctx, cx - cardW * 0.5, cy - cardH * 0.5, cardW, cardH, 12 * scale, COLORS.inkDark, 2.5);
 
+    if (hasSource) {
+      ctx.font = `700 ${this.fs(10.8, scale, 10.2)}px ${FONT_STACK}`;
+      const srcTag = `原话「${this.truncateText(ctx, core.hitStopSourceLine, cardW - 44 * scale)}」✂`;
+      const tagW = Math.min(cardW - 22 * scale, ctx.measureText(srcTag).width + 16 * scale);
+      const tagH = Math.round(19 * scale);
+      const tagY = cy - cardH * 0.5 + 8 * scale;
+      this.fillRoundRect(ctx, cx - tagW * 0.5, tagY, tagW, tagH, 5 * scale, '#FFF8E1');
+      this.strokeRoundRect(ctx, cx - tagW * 0.5, tagY, tagW, tagH, 5 * scale, '#7C5C38', 1.2);
+      ctx.fillStyle = '#7C5C38';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(srcTag, cx, tagY + tagH * 0.5 + 0.3);
+    }
+
     ctx.font = `900 ${this.fs(20, scale, 16)}px ${FONT_STACK}`;
     ctx.fillStyle = '#DC2626';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`『${core.hitStopQuote}』`, cx, cy - 10 * scale);
+    ctx.fillText(
+      this.truncateText(ctx, `『${core.hitStopQuote}』`, cardW - 24 * scale),
+      cx,
+      hasSource ? cy + 3 * scale : cy - 10 * scale
+    );
 
     ctx.font = `700 ${this.fs(11.5, scale, 11)}px ${FONT_STACK}`;
     ctx.fillStyle = COLORS.inkDark;
-    ctx.fillText(this.truncateText(ctx, core.hitStopBossLine || '老板当场愣住！', cardW - 24 * scale), cx, cy + 18 * scale);
+    ctx.fillText(
+      this.truncateText(ctx, core.hitStopBossLine || '老板当场愣住！', cardW - 24 * scale),
+      cx,
+      hasSource ? cy + 31 * scale : cy + 18 * scale
+    );
     ctx.restore();
   }
 
@@ -6022,7 +6174,7 @@ export class CanvasRenderer {
 
     if (hasOwned) {
       const ownedNames = core.activeRunPerks.map((p) => p.title).join(' · ');
-      ctx.font = `800 ${this.fs(9.6, scale, 8.8)}px ${FONT_STACK}`;
+      ctx.font = `800 ${this.fs(10.4, scale, 10)}px ${FONT_STACK}`;
       ctx.fillStyle = COLORS.verbAmberDark;
       ctx.fillText(
         this.truncateText(ctx, `本局已贴：${ownedNames}`, cardW - 22 * scale),
@@ -6112,9 +6264,9 @@ export class CanvasRenderer {
       const row1Y = cardRect.y + yOff + faceH * 0.34;
       const row2Y = cardRect.y + yOff + faceH * 0.68;
 
-      ctx.font = `800 ${this.fs(8.8, scale, 8)}px ${FONT_STACK}`;
+      ctx.font = `800 ${this.fs(10.2, scale, 9.8)}px ${FONT_STACK}`;
       const archW = Math.round(ctx.measureText(perk.archetype).width + 10 * scale);
-      const archH = Math.round(15 * scale);
+      const archH = Math.round(17 * scale);
       this.fillRoundRect(ctx, textLeft, row1Y - archH * 0.5, archW, archH, 4 * scale, perk.accentColor);
       ctx.fillStyle = '#FFFFFF';
       ctx.textAlign = 'center';
@@ -6233,7 +6385,7 @@ export class CanvasRenderer {
       this.strokeRoundRect(ctx, gx, gy, btnW, guideH, 8 * scale, '#D7C5A5', 1.2);
 
       // Tiny title strip
-      ctx.font = `800 ${this.fs(9.6, scale, 9)}px ${FONT_STACK}`;
+      ctx.font = `800 ${this.fs(10.2, scale, 9.8)}px ${FONT_STACK}`;
       ctx.fillStyle = '#6B5238';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
@@ -6259,16 +6411,16 @@ export class CanvasRenderer {
       ];
       for (const row of rows) {
         const ry = gy + Math.round(row.yOff * scale);
-        const tagW = Math.round(42 * scale);
-        const tagH = Math.round(18 * scale);
+        const tagW = Math.round(46 * scale);
+        const tagH = Math.round(19 * scale);
         this.fillRoundRect(ctx, gx + 9 * scale, ry - tagH * 0.5, tagW, tagH, 4 * scale, row.bg);
         this.strokeRoundRect(ctx, gx + 9 * scale, ry - tagH * 0.5, tagW, tagH, 4 * scale, row.border, 1);
-        ctx.font = `900 ${this.fs(9.5, scale, 8.8)}px ${FONT_STACK}`;
+        ctx.font = `900 ${this.fs(10.2, scale, 9.8)}px ${FONT_STACK}`;
         ctx.fillStyle = row.ink;
         ctx.textAlign = 'center';
         ctx.fillText(row.tag, gx + 9 * scale + tagW * 0.5, ry + 0.5);
 
-        ctx.font = `700 ${this.fs(9.8, scale, 9)}px ${FONT_STACK}`;
+        ctx.font = `700 ${this.fs(10.4, scale, 10)}px ${FONT_STACK}`;
         ctx.fillStyle = '#4A3520';
         ctx.textAlign = 'left';
         ctx.fillText(
@@ -6548,7 +6700,7 @@ export class CanvasRenderer {
     this.strokeRoundRect(ctx, -stampW * 0.5, -stampH * 0.5, stampW, stampH, 8 * scale, COLORS.inkDark, CARD_STROKE_W);
     this.strokeRoundRect(ctx, -stampW * 0.5 + 2.8, -stampH * 0.5 + 2.8, stampW - 5.6, stampH - 5.6, 5.5 * scale, stampInk, 1.15);
 
-    ctx.font = `800 ${this.fs(8, scale, 7.5)}px ${FONT_STACK}`;
+    ctx.font = `800 ${this.fs(9.2, scale, 8.8)}px ${FONT_STACK}`;
     ctx.fillStyle = '#8C6D46';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -6667,7 +6819,7 @@ export class CanvasRenderer {
       const bossPart = `反${p.bossCount}`;
       const sepPart = ' / ';
       const selfPart = `苟${p.selfCount}`;
-      ctx.font = `800 ${this.fs(9.8, scale, 9)}px ${MONO_STACK}`;
+      ctx.font = `800 ${this.fs(10.2, scale, 9.8)}px ${MONO_STACK}`;
       const wBoss = ctx.measureText(bossPart).width;
       const wSep = ctx.measureText(sepPart).width;
       const wSelf = ctx.measureText(selfPart).width;
@@ -6687,7 +6839,7 @@ export class CanvasRenderer {
       // Middle Witty Tagline
       const tagX = badgeX + badgeW + 7 * scale;
       const tagMaxW = Math.max(36, ratioPillX - tagX - 6 * scale);
-      ctx.font = `700 ${this.fs(9.8, scale, 9)}px ${FONT_STACK}`;
+      ctx.font = `700 ${this.fs(10.2, scale, 9.8)}px ${FONT_STACK}`;
       ctx.fillStyle = '#5C4328';
       ctx.textAlign = 'left';
       ctx.fillText(this.truncateText(ctx, p.tagline, tagMaxW), tagX, midY + 0.3);
@@ -6713,9 +6865,9 @@ export class CanvasRenderer {
         if (newBossN > 0) parts.push(`+${newBossN}老板`);
         if (newHwN > 0) parts.push(`+${newHwN}热词`);
         const uLabel = `新点亮 ${parts.join('/')} ›`;
-        ctx.font = `900 ${this.fs(9.4, scale, 8.6)}px ${FONT_STACK}`;
+        ctx.font = `900 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
         const uW = Math.round(ctx.measureText(uLabel).width + 12 * scale);
-        const uH = Math.round(18 * sv);
+        const uH = Math.round(19 * sv);
         const uRect: Rect = {
           x: bRect.x + bRect.w - uW - 5 * scale,
           y: Math.round(bMidY - uH * 0.5),
@@ -6737,7 +6889,7 @@ export class CanvasRenderer {
       // Left side: Run Perks chips (or summary of new unlocks if no perks picked yet)
       let lx = bRect.x + 7 * scale;
       if (s.runPerks && s.runPerks.length > 0) {
-        ctx.font = `800 ${this.fs(9.2, scale, 8.5)}px ${FONT_STACK}`;
+        ctx.font = `800 ${this.fs(10, scale, 9.5)}px ${FONT_STACK}`;
         ctx.fillStyle = '#8C6D46';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -6746,9 +6898,9 @@ export class CanvasRenderer {
         lx += ctx.measureText(lbl).width + 4 * scale;
 
         for (const rp of s.runPerks) {
-          ctx.font = `800 ${this.fs(9.1, scale, 8.4)}px ${FONT_STACK}`;
-          const chipW = Math.round(ctx.measureText(rp.title).width + 9 * scale);
-          const chipH = Math.round(17 * sv);
+          ctx.font = `800 ${this.fs(10, scale, 9.5)}px ${FONT_STACK}`;
+          const chipW = Math.round(ctx.measureText(rp.title).width + 10 * scale);
+          const chipH = Math.round(18.5 * sv);
           if (lx + chipW > rightEdgeX) break;
           this.fillRoundRect(ctx, lx, Math.round(bMidY - chipH * 0.5), chipW, chipH, 4 * scale, '#FFFDF7');
           this.strokeRoundRect(ctx, lx, Math.round(bMidY - chipH * 0.5), chipW, chipH, 4 * scale, rp.accentColor, 1.15);
@@ -6759,7 +6911,7 @@ export class CanvasRenderer {
         }
       } else {
         this.drawVectorIcon(ctx, 'sparkle', lx + 5 * scale, bMidY, 10 * scale, '#D97706');
-        ctx.font = `800 ${this.fs(9.8, scale, 9)}px ${FONT_STACK}`;
+        ctx.font = `800 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
         ctx.fillStyle = '#78350F';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -6850,9 +7002,9 @@ export class CanvasRenderer {
       const headerY = quoteBoxRect.y + 18 * sv;
       if (isBestBoss || isBestSelf) {
         const famLabel = isBestBoss ? '反杀系' : '太极系';
-        ctx.font = `900 ${this.fs(9.2, scale, 8.5)}px ${FONT_STACK}`;
+        ctx.font = `900 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
         const famW = Math.round(ctx.measureText(famLabel).width + 10 * scale);
-        const famH = Math.round(15.5 * sv);
+        const famH = Math.round(17 * sv);
         const famTop = Math.round(headerY - famH * 0.5);
         this.fillRoundRect(ctx, headerTextX, famTop, famW, famH, 4 * scale, isBestBoss ? '#FEF2F2' : '#F0F9FF');
         this.strokeRoundRect(ctx, headerTextX, famTop, famW, famH, 4 * scale, isBestBoss ? '#F87171' : '#38BDF8', 1);
@@ -6939,7 +7091,7 @@ export class CanvasRenderer {
     let hookTextMaxW = hookRect.w - 34 * scale;
     if (s.nextTierChallenge) {
       const cLabel = `${s.nextTierChallenge.label} ›`;
-      ctx.font = `900 ${this.fs(9.8, scale, 9)}px ${FONT_STACK}`;
+      ctx.font = `900 ${this.fs(10.4, scale, 9.8)}px ${FONT_STACK}`;
       const cBtnW = Math.round(ctx.measureText(cLabel).width + 14 * scale);
       const cBtnH = Math.round(22 * sv);
       const cBtnRect: Rect = {
@@ -7289,7 +7441,7 @@ export class CanvasRenderer {
           ctx.restore();
         } else {
           this.drawVectorIcon(ctx, 'shield', portRect.x + portRect.w * 0.5, portRect.y + portRect.h * 0.44, 22 * scale, '#A8977D');
-          ctx.font = `900 ${this.fs(9, scale, 8.2)}px ${FONT_STACK}`;
+          ctx.font = `900 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
           ctx.fillStyle = '#8C7B63';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -7305,7 +7457,7 @@ export class CanvasRenderer {
 
         // Status stamp pill top-right
         const stampTxt = unlocked ? `破防 ×${entry!.breaks}` : '待收录';
-        ctx.font = `900 ${this.fs(9.6, scale, 8.8)}px ${FONT_STACK}`;
+        ctx.font = `900 ${this.fs(10.4, scale, 9.8)}px ${FONT_STACK}`;
         const stW = Math.round(ctx.measureText(stampTxt).width + 12 * scale);
         const stH = Math.round(18 * scale);
         const stX = cr.x + cr.w - stW - Math.round(9 * scale);
@@ -7326,11 +7478,11 @@ export class CanvasRenderer {
 
         const weakX = infoX + nameW + 6 * scale;
         const weakTxt = w.weaknessTag;
-        ctx.font = `800 ${this.fs(9.2, scale, 8.4)}px ${FONT_STACK}`;
+        ctx.font = `800 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
         const weakW = Math.round(ctx.measureText(weakTxt).width + 10 * scale);
         if (weakX + weakW < stX - 4 * scale) {
-          this.fillRoundRect(ctx, weakX, row1Y - 8 * scale, weakW, 16 * scale, 4 * scale, unlocked ? '#FFF7ED' : '#ECE5D8');
-          this.strokeRoundRect(ctx, weakX, row1Y - 8 * scale, weakW, 16 * scale, 4 * scale, unlocked ? '#FDBA74' : '#D0C2AA', 1);
+          this.fillRoundRect(ctx, weakX, row1Y - 9 * scale, weakW, 18 * scale, 4 * scale, unlocked ? '#FFF7ED' : '#ECE5D8');
+          this.strokeRoundRect(ctx, weakX, row1Y - 9 * scale, weakW, 18 * scale, 4 * scale, unlocked ? '#FDBA74' : '#D0C2AA', 1);
           ctx.fillStyle = unlocked ? '#C2410C' : '#857560';
           ctx.textAlign = 'center';
           ctx.fillText(weakTxt, weakX + weakW * 0.5, row1Y + 0.3);
@@ -7352,7 +7504,7 @@ export class CanvasRenderer {
         }
 
         // Bottom counter tip
-        ctx.font = `600 ${this.fs(9.6, scale, 8.8)}px ${FONT_STACK}`;
+        ctx.font = `600 ${this.fs(10.4, scale, 9.8)}px ${FONT_STACK}`;
         ctx.fillStyle = '#6E5840';
         ctx.fillText(this.truncateText(ctx, profile.tip, infoW), infoX, row3Y + 0.3);
       }
@@ -7418,15 +7570,15 @@ export class CanvasRenderer {
 
           // Category tag + count stamp top row
           const topRowY = cr.y + Math.round(14 * scale);
-          ctx.font = `800 ${this.fs(8.4, scale, 7.8)}px ${FONT_STACK}`;
-          const catW = Math.round(ctx.measureText(spec.category).width + 8 * scale);
-          this.fillRoundRect(ctx, cr.x + 7 * scale, topRowY - 6.5 * scale, catW, 13 * scale, 3.5 * scale, spec.accentColor);
+          ctx.font = `800 ${this.fs(9.8, scale, 9.4)}px ${FONT_STACK}`;
+          const catW = Math.round(ctx.measureText(spec.category).width + 9 * scale);
+          this.fillRoundRect(ctx, cr.x + 7 * scale, topRowY - 7.5 * scale, catW, 15 * scale, 3.5 * scale, spec.accentColor);
           ctx.fillStyle = '#FFFFFF';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(spec.category, cr.x + 7 * scale + catW * 0.5, topRowY + 0.2);
 
-          ctx.font = `900 ${this.fs(9.2, scale, 8.4)}px ${MONO_STACK}`;
+          ctx.font = `900 ${this.fs(10.2, scale, 9.6)}px ${MONO_STACK}`;
           ctx.fillStyle = '#B45309';
           ctx.textAlign = 'right';
           ctx.fillText(`×${entry!.count}`, cr.x + cr.w - 7 * scale, topRowY + 0.3);
@@ -7435,10 +7587,10 @@ export class CanvasRenderer {
           ctx.font = `900 ${this.fs(17, scale, 14.5)}px ${FONT_STACK}`;
           ctx.fillStyle = '#3B2818';
           ctx.textAlign = 'center';
-          ctx.fillText(spec.word, cr.x + cr.w * 0.5, cr.y + cardH * 0.52);
+          ctx.fillText(spec.word, cr.x + cr.w * 0.5, cr.y + cardH * 0.53);
 
           // Witty workplace flavor line at bottom
-          ctx.font = `600 ${this.fs(9, scale, 8.2)}px ${FONT_STACK}`;
+          ctx.font = `600 ${this.fs(10.2, scale, 9.6)}px ${FONT_STACK}`;
           ctx.fillStyle = '#7A6247';
           ctx.fillText(this.truncateText(ctx, spec.flavor, cr.w - 12 * scale), cr.x + cr.w * 0.5, cr.y + cardH - Math.round(11 * scale));
         } else {
@@ -7448,7 +7600,7 @@ export class CanvasRenderer {
           this.strokeRoundRect(ctx, cr.x, cr.y, cr.w, cr.h, 8 * scale, '#C8B89E', 1.2);
           ctx.restore();
 
-          ctx.font = `800 ${this.fs(8.4, scale, 7.8)}px ${FONT_STACK}`;
+          ctx.font = `800 ${this.fs(9.8, scale, 9.4)}px ${FONT_STACK}`;
           ctx.fillStyle = '#9C8A70';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
@@ -7459,7 +7611,7 @@ export class CanvasRenderer {
           ctx.textAlign = 'center';
           ctx.fillText('？ ？', cr.x + cr.w * 0.5, cr.y + cardH * 0.5);
 
-          ctx.font = `600 ${this.fs(8.8, scale, 8)}px ${FONT_STACK}`;
+          ctx.font = `600 ${this.fs(10, scale, 9.5)}px ${FONT_STACK}`;
           ctx.fillStyle = '#9E8D74';
           ctx.fillText('局内打出热词解锁', cr.x + cr.w * 0.5, cr.y + cardH - Math.round(11 * scale));
         }

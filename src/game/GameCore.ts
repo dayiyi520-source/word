@@ -388,6 +388,7 @@ export class GameCore {
   public hitStopPos: { x: number; y: number } | null = null;
   public hitStopQuote = '';
   public hitStopBossLine = '';
+  public hitStopSourceLine = '';
   private lastShredSoundTime = -1;
 
   // Lightweight non-blocking toast
@@ -1200,6 +1201,7 @@ export class GameCore {
     this.bossStutterTimer = 0;
     this.hitStopQuote = '';
     this.hitStopBossLine = '';
+    this.hitStopSourceLine = '';
     this.trackScrollOffset = 0;
     this.speedGaugePulse = 0;
     this.lastAnnouncedSpeedStep = 10;
@@ -1936,6 +1938,7 @@ export class GameCore {
     this.bossStutterTimer = 0;
     this.hitStopQuote = '';
     this.hitStopBossLine = '';
+    this.hitStopSourceLine = '';
     this.consecutiveWeaknessHits = 0;
     this.hardAssistUsed = false;
     this.hardSlotLockImmune = false;
@@ -1948,7 +1951,7 @@ export class GameCore {
     this.blowoutTimer = 0;
     this.blowoutPhaseTriggered = 0;
 
-    this.spawnTimer = 3.2;
+    this.spawnTimer = 1.6;
     this.dailyDeckGen = 0;
     this.lockedSlotShakeTimer = 0;
     this.shuffledDeck = this.buildShuffledDeck();
@@ -1961,8 +1964,9 @@ export class GameCore {
     this.toastIcon = null;
     this.toastTimer = 0;
 
-    this.countdownTimer = runTutorial ? 1.2 : 3.0;
-    this.lastCountdownDigit = runTutorial ? 2 : 3;
+    // [PLACEHOLDER] P0 三秒定律：压缩开局倒计时至 <1s，确保点“开怼”后 1.5s 内切出第一刀
+    this.countdownTimer = runTutorial ? 0.9 : 0.85;
+    this.lastCountdownDigit = 1;
     this.prePauseState = 'COUNTDOWN';
     this.state = 'COUNTDOWN';
     this.bridge.playSound('countdown_tick');
@@ -3043,7 +3047,7 @@ export class GameCore {
         this.state = 'PLAYING';
         this.bridge.playSound('countdown_go');
         this.syncBgm();
-        this.spawnBanner(this.tutorialStep > 0 ? TUTORIAL_SENTENCE : this.nextSentenceSpec(), 0.04);
+        this.spawnBanner(this.tutorialStep > 0 ? TUTORIAL_SENTENCE : this.nextSentenceSpec(), 0.14);
         this.emitRing(acx, acy, '#00F5D4', 135 * this.layout.scale);
         this.spawnCallout(
           acx,
@@ -3563,7 +3567,7 @@ export class GameCore {
   private updateVisualEffects(dt: number): void {
     for (let i = this.slashTrail.length - 1; i >= 0; i--) {
       this.slashTrail[i].age += dt;
-      if (this.slashTrail[i].age >= 0.18) {
+      if (this.slashTrail[i].age >= 0.2) {
         this.slashTrail.splice(i, 1);
       }
     }
@@ -3871,40 +3875,40 @@ export class GameCore {
     if (this.splitScraps.length > MAX_SCRAPS - 2) {
       this.splitScraps.splice(0, this.splitScraps.length - (MAX_SCRAPS - 2));
     }
-    // Split perpendicular to swipe vector + slight carry along slash direction
+    // Split perpendicular to swipe vector + crisp upward pop so torn halves stand out cleanly
     const nx = -slashDy;
     const ny = slashDx;
-    const sep = 115 + Math.random() * 45;
-    const carry = 38;
+    const sep = 148 + Math.random() * 52;
+    const carry = 44;
     this.splitScraps.push(
       {
         x: absX,
         y: absY,
-        w: tok.w * 0.56,
-        h: tok.h * 0.86,
+        w: tok.w * 0.58,
+        h: tok.h * 0.9,
         text: tok.text,
-        vx: -Math.abs(nx) * sep * 0.68 - 62 + slashDx * carry,
-        vy: -Math.abs(ny) * sep * 0.42 - 96 + slashDy * carry * 0.4,
-        rot: -0.16,
-        vRot: -4.4,
+        vx: -Math.abs(nx) * sep * 0.72 - 74 + slashDx * carry,
+        vy: -Math.abs(ny) * sep * 0.45 - 124 + slashDy * carry * 0.4,
+        rot: -0.18,
+        vRot: -5.8,
         age: 0,
-        maxAge: 0.62,
+        maxAge: 0.78,
         color: leftColor,
         kind: scrapKind,
         half: 'left',
       },
       {
-        x: absX + tok.w * 0.44,
+        x: absX + tok.w * 0.42,
         y: absY,
-        w: tok.w * 0.56,
-        h: tok.h * 0.86,
+        w: tok.w * 0.58,
+        h: tok.h * 0.9,
         text: tok.text,
-        vx: Math.abs(nx) * sep * 0.68 + 62 + slashDx * carry,
-        vy: Math.abs(ny) * sep * 0.25 - 82 + slashDy * carry * 0.4,
-        rot: 0.16,
-        vRot: 4.6,
+        vx: Math.abs(nx) * sep * 0.72 + 74 + slashDx * carry,
+        vy: Math.abs(ny) * sep * 0.28 - 104 + slashDy * carry * 0.4,
+        rot: 0.18,
+        vRot: 6.0,
         age: 0,
-        maxAge: 0.62,
+        maxAge: 0.78,
         color: rightColor,
         kind: scrapKind,
         half: 'right',
@@ -4101,7 +4105,7 @@ export class GameCore {
     const len = Math.hypot(dx, dy) || 1;
     dx /= len;
     dy /= len;
-    const halfSpan = Math.max(tok.w, tok.h) * 0.85;
+    const halfSpan = Math.max(tok.w, tok.h) * 1.15;
     if (this.slashFlashes.length >= MAX_SLASH_FLASHES) {
       this.slashFlashes.shift();
     }
@@ -4111,14 +4115,15 @@ export class GameCore {
       x2: cx + dx * halfSpan,
       y2: cy + dy * halfSpan,
       age: 0,
-      maxAge: 0.22,
+      maxAge: 0.28,
     });
 
     const scrapKind: 'paper' | 'wood' | 'ice' =
       tok.specialFunc === 'freeze' ? 'ice' : tok.specialFunc === 'connector' ? 'wood' : 'paper';
     this.spawnScrapDebris(banner, tok, scrapKind, dx, dy);
-    this.emitParticles(cx, cy, '#FFFFFF', 6, 'shard');
-    this.emitParticles(cx, cy, tok.specialFunc === 'freeze' ? '#38BDF8' : '#D69F68', 6, 'spark');
+    this.emitRing(cx, cy, tok.specialFunc === 'freeze' ? '#0284C7' : '#E83E4C', 28 * scale, 0.22);
+    this.emitParticles(cx, cy, '#FFFDF7', 8, 'shard');
+    this.emitParticles(cx, cy, tok.specialFunc === 'freeze' ? '#38BDF8' : '#E83E4C', 7, 'spark');
     // Directional blade micro-motes along slash vector
     for (let m = 0; m < 5; m++) {
       const sign = m % 2 === 0 ? 1 : -1;
@@ -4355,26 +4360,28 @@ export class GameCore {
       46 * scale,
       0.28
     );
-    for (let k = 0; k < 10; k++) {
+    for (let k = 0; k < 14; k++) {
       const px = banner.x + (0.12 + Math.random() * 0.76) * banner.w;
       const py = banner.y + (0.2 + Math.random() * 0.6) * banner.h;
       this.emitMote(
         px,
         py,
-        (Math.random() - 0.5) * 140 * scale,
-        -(30 + Math.random() * 85) * scale,
+        (Math.random() - 0.5) * 165 * scale,
+        -(40 + Math.random() * 95) * scale,
         k % 2 === 0 ? '#FDE68A' : '#E2C9A2',
-        (3.2 + Math.random() * 2.2) * scale,
-        0.42
+        (3.6 + Math.random() * 2.4) * scale,
+        0.46
       );
     }
     if (banner.specialKind === 'recalling') {
       const pts = this.addMatchScore(120);
       this.addRebelEnergy(15);
+      this.bridge.playSound('tear_tape');
       this.spawnCallout(cx, cy - 12, `抢先截胡！+${pts}`, '成功阻止撤回自爆！', '#4ADE80', true, 'burst');
     } else if (bySlice) {
       const pts = this.addMatchScore(50);
-      this.spawnCallout(cx, cy - 12, `废话全清！+${pts}`, undefined, '#BAE6FD', false, 'scissors');
+      this.bridge.playSound('tear_tape');
+      this.spawnCallout(cx, cy - 12, `废话撕碎！+${pts}`, undefined, '#BAE6FD', false, 'scissors');
     }
   }
 
@@ -5584,6 +5591,7 @@ export class GameCore {
       this.hitStopPos = { x: p.targetX, y: p.targetY };
       this.hitStopQuote = p.text;
       this.hitStopBossLine = this.bossQuote.replace(/^[“"]|[”"]$/g, '');
+      this.hitStopSourceLine = (p.sourceSentence ?? '').replace(/^[“"]|[”"]$/g, '');
     }
     this.bridge.playSound('shield_block');
     this.bridge.vibrate(p.isBigPoster ? 'heavy' : p.isCrit ? 'medium' : 'light');
