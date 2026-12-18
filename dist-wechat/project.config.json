@@ -23,7 +23,8 @@
   },
   "compileType": "game",
   "libVersion": "3.6.0",
-  "appid": "touristappid",
+  "appid": "wxbf004f63260c05c9",
   "projectname": "literal-meaning-minigame",
-  "condition": {}
+  "condition": {},
+  "isGameTourist": false
 }
